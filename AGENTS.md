@@ -7,6 +7,7 @@ Bradfordly's single source of truth for agent profiles, skills, and rules. Peopl
 - `agents/`: subagent profiles. Read `docs/authoring-agents.md` before adding or editing one.
 - `skills/<name>/SKILL.md`: workflow skills (Agent Skills format).
 - `rules/<name>/SKILL.md`: standards, written as reference skills that agents preload. See `docs/adr/0002-rules-are-reference-skills.md`.
+- `plugins/<name>/`: opt-in domain plugins (for example `wow-forever`), each with its own `.claude-plugin/plugin.json` and the same `agents/`, `skills/`, `rules/` layout. See `docs/adr/0004-domain-plugins-live-under-plugins.md`. The project-agnostic rule applies within the domain: a plugin's agents read the player's or user's facts from their docs at runtime.
 - `templates/project/`: starter files that `scripts/new-project.sh` copies into a consumer repo.
 - `scripts/`: `bootstrap.sh` (install), `new-project.sh` (scaffold a consumer), `validate.sh` (run before every commit).
 - `docs/adr/`: decisions about the hub itself, in the lean format from the `domain-modeling` skill.

@@ -11,6 +11,7 @@ Clone this repo into any environment, whether a laptop, a CI runner, or a headle
 | [`agents/`](agents/) | Project-agnostic subagent profiles |
 | [`rules/`](rules/) | Standards, written as reference skills that agents preload ([why](docs/adr/0002-rules-are-reference-skills.md)) |
 | [`skills/`](skills/) | Workflow skills (none yet; upstream skills cover the flow) |
+| [`plugins/`](plugins/) | Opt-in domain plugins, such as [`wow-forever`](plugins/wow-forever/) ([why](docs/adr/0004-domain-plugins-live-under-plugins.md)) |
 | [`templates/project/`](templates/project/) | Starter `AGENTS.md` and Claude settings for a new repo |
 | [`scripts/`](scripts/) | `bootstrap.sh`, `new-project.sh`, `validate.sh` |
 | [`docs/`](docs/) | [ADRs](docs/adr/), [agent authoring guide](docs/authoring-agents.md), [roadmap](docs/roadmap.md) |
