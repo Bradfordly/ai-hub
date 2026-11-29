@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "wow-forever",
+  "version": "0.1.0",
+  "description": "WoW: Forever strategy skills: patch-stamped research, macro writing, and auction house craft margins. Any class, any profession.",
+  "author": { "name": "Bradfordly", "url": "https://github.com/Bradfordly" },
+  "repository": "https://github.com/Bradfordly/ai-hub",
+  "license": "MIT",
+  "keywords": ["wow", "world-of-warcraft", "forever", "macros", "auction-house", "professions"],
+  "skills": ["./rules/"]
+}

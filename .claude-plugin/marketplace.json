@@ -10,6 +10,12 @@
       "source": "./",
       "description": "Agents (architect, code-reviewer, docs-writer, security-reviewer) and rule skills, built on mattpocock-skills.",
       "category": "engineering"
+    },
+    {
+      "name": "wow-forever",
+      "source": "./plugins/wow-forever",
+      "description": "WoW: Forever strategy agents (theorycrafter, route-planner, macro-smith, ah-analyst, data-fetcher) and skills. Opt-in; separate from the engineering hub.",
+      "category": "gaming"
     }
   ]
 }
