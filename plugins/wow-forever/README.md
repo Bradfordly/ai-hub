@@ -30,6 +30,12 @@ Subagents can't start other subagents. When `theorycrafter` needs many lookups, 
 
 The agents and skills read these files from the project root or the attached project knowledge. When one is missing, they ask, or, headless, list their assumptions under open questions.
 
+Blank starters are in [`templates/`](templates/). Copy them into your own working folder or repo and fill them in there, so your character details stay out of this hub:
+
+```bash
+cp plugins/wow-forever/templates/*.md ~/path/to/your/wow-folder/
+```
+
 | File | Holds |
 |---|---|
 | `character-sheet.md` | Faction, race, class, spec, level, gear, professions and skill levels (`TBD` for unknowns) |
