@@ -10,9 +10,10 @@ WoW: Forever (launched Nov 4 2026, level cap 60) is built on Classic but isn't C
 ## Sources, in priority order
 
 1. Wowhead's Forever section: wowhead.com/forever (database, guides, news)
-2. warcraft.wiki.gg Forever pages
-3. Blizzard news and patch notes (news.blizzard.com, worldofwarcraft.blizzard.com)
-4. Class or profession guides that state they cover Forever
+2. Icy Veins (icy-veins.com/wow-forever) and Mobalytics (mobalytics.gg/wow-forever) Forever guides: class, spec, talent, rotation, and gear/BiS
+3. warcraft.wiki.gg Forever pages
+4. Blizzard news and patch notes (news.blizzard.com, worldofwarcraft.blizzard.com)
+5. Class or profession guides that state they cover Forever
 
 Use Classic Era or Season of Discovery pages only when no Forever source exists, and label each such fact **[Classic, unverified for Forever]**.
 
