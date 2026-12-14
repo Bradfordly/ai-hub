@@ -38,6 +38,11 @@ if grep -rIl -i 'bradfordly-games' "$REPO/agents" "$REPO/rules" "$REPO/skills" >
   err "project-specific name found in agents/rules/skills: $(grep -rIl -i 'bradfordly-games' "$REPO/agents" "$REPO/rules" "$REPO/skills" | tr '\n' ' ')"
 fi
 
+# Each plugin's bundled-script fixture tests, when it has them.
+for tests in "$REPO"/plugins/*/tests/run.sh; do
+  sh "$tests" >/dev/null || { err "$tests failed; run it for details"; }
+done
+
 if command -v claude >/dev/null 2>&1; then
   for root in "${roots[@]}"; do
     claude plugin validate "$root/.claude-plugin/plugin.json" --strict || fail=1

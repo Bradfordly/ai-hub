@@ -1,0 +1,2 @@
+# Bundled scripts run under sh on every OS, so keep LF even on Windows checkouts.
+*.sh text eol=lf

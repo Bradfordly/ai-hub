@@ -5,7 +5,7 @@ description: What WoW: Forever players may automate under Blizzard's EULA (game 
 
 # EULA boundaries
 
-**Allowed:** anything the game UI, macros, or addons using the in-game addon API can do, triggered by the player's own key press or click.
+**Allowed:** anything the game UI, macros, or addons using the in-game addon API can do, triggered by the player's own key press or click. Programs outside the game are allowed when they only read what an addon exported (for example a WoWSims Exporter JSON or an auction house price export), never game memory, network traffic, or the client's own data files (an addon's SavedVariables count as its export).
 
 **Not allowed**, and so never written or recommended:
 
