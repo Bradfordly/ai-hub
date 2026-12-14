@@ -35,6 +35,11 @@ The agents and skills read these files from the project root or the attached pro
 Blank starters are in [`templates/`](templates/). Copy them into your own working folder or repo and fill them in there, so your character details stay out of this hub:
 
 ```bash
+# From an installed plugin, fetch them from GitHub:
+for f in character-sheet forever-changes macro-library; do
+  curl -fsSL "https://raw.githubusercontent.com/Bradfordly/ai-hub/main/plugins/wow-forever/templates/$f.md" -o "$f.md"
+done
+# From a clone of this hub:
 cp plugins/wow-forever/templates/*.md ~/path/to/your/wow-folder/
 ```
 
@@ -43,11 +48,11 @@ cp plugins/wow-forever/templates/*.md ~/path/to/your/wow-folder/
 | `character-sheet.md` | Faction, race, class, spec, level, gear, professions and skill levels (`TBD` for unknowns) |
 | `forever-changes.md` | Confirmed Forever-vs-Classic differences |
 | `macro-library.md` | Macros confirmed working in game |
-| `sims/` | `sim-smith`'s SIML setups and results, one folder per comparison |
+| `sims/` (folder) | Created by `sim-smith`, not a template: its SIML setups and results, one folder per comparison |
 
 ## Sims
 
-`sim-smith` needs WoWSims Forever's command-line sim. Download `wowsimcli_<os>_<arch>.zip` from [the releases](https://github.com/wowsims/forever/releases), check it against `checksums.txt`, and unzip it outside any repo (for example `~/tools/wowsimcli/`). Then either put it on `PATH` or set `WOWSIMCLI` to its full path:
+`sim-smith` needs WoWSims Forever's command-line sim. Download `wowsimcli_<os>_<arch>.zip` from [the releases](https://github.com/wowsims/forever/releases), verify it with `gh release verify-asset <tag> <zip> -R wowsims/forever`, and unzip it outside any repo (for example `~/tools/wowsimcli/`). Then either put it on `PATH` or set `WOWSIMCLI` to its full path:
 
 ```bash
 export WOWSIMCLI="$HOME/tools/wowsimcli/wowsimcli.exe"   # unset: `wowsimcli` on PATH

@@ -12,6 +12,7 @@ The wow-forever agents and skills read this file first. Write `TBD` for anything
 | Race | TBD |
 | Class | TBD |
 | Spec | TBD |
+| Talents | TBD (the sim's `ddd-ddd-ddd` string, as the WoWSims Exporter writes it) |
 | Level | TBD |
 | Hearthstone | TBD |
 
@@ -24,7 +25,7 @@ The wow-forever agents and skills read this file first. Write `TBD` for anything
 
 ## Gear
 
-Note only the slots that matter for current decisions, such as upgrades being chased or BiS targets.
+Note the slots that matter for current decisions, such as upgrades being chased or BiS targets. For `sim-smith`, either list all 17 slots with item IDs (and enchant and suffix IDs), or give it a WoWSims Exporter JSON (`/wse export`) instead: any slot missing here stays on the preset's gear.
 
 | Slot | Item | Notes |
 |---|---|---|
