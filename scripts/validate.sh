@@ -38,6 +38,9 @@ if grep -rIl -i 'bradfordly-games' "$REPO/agents" "$REPO/rules" "$REPO/skills" >
   err "project-specific name found in agents/rules/skills: $(grep -rIl -i 'bradfordly-games' "$REPO/agents" "$REPO/rules" "$REPO/skills" | tr '\n' ' ')"
 fi
 
+# The guard hook's fixture tests.
+bash "$REPO/tests/guard/run.sh" >/dev/null || err "tests/guard/run.sh failed; run it for details"
+
 # Each plugin's bundled-script fixture tests, when it has them.
 for tests in "$REPO"/plugins/*/tests/run.sh; do
   sh "$tests" >/dev/null || { err "$tests failed; run it for details"; }

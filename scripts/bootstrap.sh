@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install ai-hub's agents, skills, and rules into the current user's harness.
+# Install ai-hub's agents, skills, and rules into the current user's harness,
+# and copy the guard hook to ~/.claude/hooks (see templates/project/.claude/hooks).
 #
 #   scripts/bootstrap.sh            # plugin mode (default when `claude` is on PATH)
 #   scripts/bootstrap.sh --link     # symlink mode: ~/.claude/{agents,skills} and ~/.agents/skills
@@ -83,8 +84,33 @@ link_all() {
   done
 }
 
+# Copy the PreToolUse guard to ~/.claude/hooks. Registering it stays a manual
+# merge, because ~/.claude/settings.json often holds other tools' hooks.
+install_guard() {
+  local dest="$HOME/.claude/hooks/guard.sh" settings="$HOME/.claude/settings.json"
+  mkdir -p "$(dirname "$dest")"
+  cp "$REPO/templates/project/.claude/hooks/guard.sh" "$dest"
+  echo "copied $dest"
+  if [ -f "$settings" ] && grep -q '\.claude/hooks/guard\.sh' "$settings"; then
+    return
+  fi
+  cat <<'EOF'
+
+To turn on the guard in every session, add this entry to the "PreToolUse" list
+under "hooks" in ~/.claude/settings.json (keep any entries already there):
+
+  {
+    "matcher": "Bash|PowerShell",
+    "hooks": [
+      { "type": "command", "command": "bash \"$HOME/.claude/hooks/guard.sh\"", "timeout": 10 }
+    ]
+  }
+EOF
+}
+
 if [ "$mode" = "plugin" ]; then
   install_plugins
 else
   link_all
 fi
+install_guard

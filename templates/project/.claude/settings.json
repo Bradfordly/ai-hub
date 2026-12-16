@@ -9,5 +9,15 @@
   "enabledPlugins": {
     "ai-hub@ai-hub": true,
     "mattpocock-skills@claude-plugins-official": true
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.sh\"", "timeout": 10 }
+        ]
+      }
+    ]
   }
 }
