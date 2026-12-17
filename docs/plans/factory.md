@@ -1,6 +1,6 @@
 # Plan: the factory plugin
 
-An opt-in plugin, `plugins/factory/`, that turns GitHub issues labeled `factory` into merged pull requests. The Orca **Factory** bot runs it: intake, spec, build, gate, review, decision, merge.
+An opt-in plugin, `plugins/factory/`, that turns GitHub issues labeled `factory` into merged pull requests. The Orca **Factory Foreman** bot runs it: intake, spec, build, gate, review, decision, merge.
 
 The design follows the ideas in [zazencodes' software factory v2](https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code-v2). That project is GPLv3, so we read it for ideas and copy no text or code from it ([ADR 0005](../adr/0005-factory-is-an-opt-in-plugin-written-from-scratch.md)).
 
@@ -12,14 +12,14 @@ Settled on 2026-12-17. This plan replaces Phase 3 of [orca-bots.md](orca-bots.md
 |---|---|
 | License | Written from scratch under MIT. |
 | Packaging | `plugins/factory/`, installed opt-in, with its own `plugin.json` and a marketplace entry. |
-| Runner | The Factory bot, which is Engineer re-scoped. Any Claude chat in Orca can also run the `factory` skill. |
+| Runner | The Factory Foreman bot (Engineer, renamed on 2026-12-17). Any Claude chat in Orca can also run the `factory` skill. |
 | Queue | GitHub issues labeled `factory`, in repos where `factory-setup` has run. The label is the trust boundary, because adding one needs triage access. |
 | Records | Intake's decision and the spec go on the **issue** as comments. Acceptance evidence goes in the **PR** body. Gate output and reviews stay in local files under `.factory/jobs/`. Nothing is ever posted as a PR approval. |
 | Merging | Low-risk jobs that meet every [auto-merge condition](#auto-merge) merge automatically. Every other job ends READY for you to merge. Merging is the approval. |
 | Findings | Every finding blocks, nits included. After 3 build rounds the job goes to `needs-human`. |
 | Spine | One bash script, `factory`, using `gh` and its `--jq`. Job state is plain-text files. No Python, Node or jq. It is the only thing that changes a job's stage, and it refuses illegal moves. |
 | Builder | One Orca worker per job in its own top-level worktree (`worker-start --worktree new-top-level --setup run`), kept open across rounds. It follows the `implementer` agent. |
-| Other stages | Subagents of the Factory's chat: intake, spec and approver are new plugin agents; the review lenses are the hub's `code-reviewer` and `security-reviewer`. |
+| Other stages | Subagents of the Foreman's chat: intake, spec and approver are new plugin agents; the review lenses are the hub's `code-reviewer` and `security-reviewer`. |
 | Concurrency | At most 2 jobs at once, starting at 1. |
 | Models | Builder, intake, spec and approver run on Opus, with Fable as a per-repo setting for intake. `code-reviewer` runs on Sonnet; `security-reviewer` runs only when intake flags a security surface. |
 | Job tracking | One Orca item per job, with workers linked to it, so jobs show In progress, Needs you or Done. This changes orca-bots.md's "Orca items track bot-to-bot handoffs only" decision. |
@@ -61,7 +61,7 @@ Settled on 2026-12-17. This plan replaces Phase 3 of [orca-bots.md](orca-bots.md
    - dependencies;
    - a product decision hidden in a spec assumption.
 4. **The exact head being merged is clean.** Every lens passed on it, and the gate passed on it after syncing with the base branch. If the sync changed the head, one more gate-and-review round runs on the new head first.
-5. **GitHub checks passed** on that head, when the repo has CI. The Factory waits for them with `orca automations watch-pr`.
+5. **GitHub checks passed** on that head, when the repo has CI. The Foreman waits for them with `orca automations watch-pr`.
 
 The merge uses `--match-head-commit <reviewed sha>`, so anything pushed after the review can't merge unreviewed. When any condition fails, the PR is marked ready, its item moves to Needs you, and `decision.md` says which condition failed.
 
@@ -72,7 +72,7 @@ The guard hook still asks before any `gh pr merge` an agent types itself. `facto
 ```
 plugins/factory/
   .claude-plugin/plugin.json
-  skills/factory/SKILL.md           the pipeline the Factory bot runs
+  skills/factory/SKILL.md           the pipeline the Factory Foreman runs
   skills/factory/scripts/factory    the spine
   skills/factory-setup/SKILL.md     installs the factory into one repo
   agents/factory-intake.md
@@ -92,7 +92,7 @@ In each consumer repo, added by `factory-setup` and listed in `templates/project
 - **Protected paths** default to `.factory/*`, `.claude/hooks/*` and `.claude/settings.json`.
 - **On each machine,** `factory-setup` copies the spine to `~/.factory/bin/factory`, so automations and prechecks have a stable path. It also adds the repo to `~/.factory/repos`, which keeps repo names out of the hub.
 
-## Factory bot triggers
+## Factory Foreman triggers
 
 Orca never starts a bot on your own labels, comments or pushes. It does start one on:
 
@@ -151,7 +151,7 @@ Each phase ships as its own PR.
 
 Folded into orca-bots.md Phase 4:
 
-- Engineer becomes Factory.
+- Factory Foreman (formerly Engineer) gets its SOUL and automations from the hub.
 - Reviewer skips `factory/*` branches.
 - Operator proposes `factory` issues.
 - Architect takes NEEDS-DESIGN handoffs.

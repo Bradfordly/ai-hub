@@ -10,7 +10,7 @@ Settled in a grilling session on 2026-12-15. Each phase ships as its own PR, rev
 |---|---|
 | Planning | Use a Claude chat in each project, not a Planner bot. See [When to add a Planner bot](#when-to-add-a-planner-bot). |
 | Work tracking | GitHub issues in each repo; ai-hub keeps `docs/roadmap.md`. Orca items track bot-to-bot handoffs and factory jobs (one item per job), never the backlog itself. |
-| Delivery | The factory plugin turns `factory`-labeled issues into PRs, run by the Factory bot (Engineer re-scoped). See [factory.md](factory.md). |
+| Delivery | The factory plugin turns `factory`-labeled issues into PRs, run by the Factory Foreman bot (Engineer, renamed). See [factory.md](factory.md). |
 | Look-around | Off on every bot. Bots act on automations and handoffs. |
 | Architect | Design consults and ADRs only, on request or by handoff. |
 | Bot definitions | Role-generic `SOUL.md`, skills and an `automations.md` live in the hub. Repo scope and memory stay in each bot's local `MEMORY.md`. |
@@ -72,30 +72,31 @@ Recommendation 9 (one bot per role across projects, with project notes in memory
    - Memory and repo scope stay local, because Orca owns `MEMORY.md` and it holds the owner's facts.
    - Rejected: local-only bots, which have no history and drift; syncing memory.
 2. **Import the bots.**
-   - Copy the SOULs of `reviewer`, `architect`, `engineer`, `operator` and `forever`, plus forever's `install-forever-addon` skill.
+   - Copy the SOULs of Reviewer, Architect, Factory Foreman, Operator and WoWForever Helper, plus WoWForever Helper's `install-forever-addon` skill.
    - Strip repo names into a line in each bot's local `MEMORY.md` (Reviewer's three repos, for example).
-   - **Re-scope Engineer as Factory.** It runs the `factory:factory` skill, and in the hub it lives at `orca/bots/factory/`. Rename the bot in the Orca app.
-   - **Change the merge policy in memory.** Engineer's and Reviewer's lines about the owner always merging get replaced with a new one: factory jobs that meet factory.md's auto-merge conditions merge automatically, and every other PR still waits for the owner. Use `orca bot memory forget` for the old lines. Nits still block, and approvals are still never posted on PRs.
+   - **Factory Foreman** lives at `orca/bots/factory-foreman/`. Its SOUL was re-scoped from Engineer's on 2026-12-17, and once the plugin exists it runs the `factory:factory` skill.
+   - **Change the merge policy in memory.** Factory Foreman's and Reviewer's lines about the owner always merging get replaced with a new one: factory jobs that meet factory.md's auto-merge conditions merge automatically, and every other PR still waits for the owner. Use `orca bot memory forget` for the old lines. Nits still block, and approvals are still never posted on PRs.
    - **Rewrite Architect's SOUL** to design consults and ADRs only, on request or by handoff, including the factory's NEEDS-DESIGN handoffs.
    - **Reviewer** skips PRs on `factory/*` branches, because the factory reviews those itself.
    - **Operator** proposes `factory` issues for failing CI on the default branch, Dependabot alerts and scanner gaps, and you add the label.
-   - Have Factory and Operator load `ai-hub:delegation-discipline`.
+   - Have Factory Foreman and Operator load `ai-hub:delegation-discipline`.
 3. **`automations.md` per bot**, giving each intended automation's name, trigger, schedule and prompt with repo lists as placeholders:
    - Reviewer: review new PRs, triage security alerts, weekly security sweep.
    - Operator: CI failures, once it has a GitHub connector.
-   - Factory: the triggers in factory.md's [Factory bot triggers](factory.md#factory-bot-triggers).
+   - Factory Foreman: the triggers in factory.md's [Factory Foreman triggers](factory.md#factory-foreman-triggers).
    - Architect: none.
 4. **`scripts/sync-bots.sh`.**
-   - Copies `SOUL.md` and `skills/` into existing `~/.orca/bots/<name>/` folders; it never creates bots.
-   - Records the hash of each synced SOUL in `~/.orca/bots/<name>/.ai-hub-sync`.
+   - Copies `SOUL.md` and `skills/` into existing bot folders; it never creates bots.
+   - Finds each bot's folder by the `name` in its `bot.json`, not by folder name. Orca keeps the original folder after a rename: Factory Foreman still lives in `~/.orca/bots/engineer/`.
+   - Records the hash of each synced SOUL in `.ai-hub-sync` inside that bot's folder.
    - When a local SOUL no longer matches its recorded hash, it prints the diff, skips that bot and exits 1.
    - `--check` reports drift without copying.
    - It never touches `AGENTS.md`, `CLAUDE.md`, `bot.json` or `MEMORY.md`, because Orca writes those.
 5. **`scripts/validate.sh`.** Extend the project-name leak check to `orca/` and to every consumer repo name, not only `bradfordly-games`.
 6. **In the Orca app** (owner):
    - Turn look-around off on every bot.
-   - Connect GitHub to Operator and Factory.
-   - Create Operator's and Factory's automations from their `automations.md`.
+   - Connect GitHub to Operator and Factory Foreman.
+   - Create Operator's and Factory Foreman's automations from their `automations.md`.
    - Resume the bots.
 
 **Done when** `sync-bots.sh --check` reports no drift for all five bots, `validate.sh` exits 0, and no bot has look-around on.
@@ -118,7 +119,7 @@ Recommendations 7 (per-worktree services) and 8 (Folder Workspaces for cross-rep
 
 Add one when any of these is true, and give it the `status-brief` skill and a weekday brief automation:
 
-- Operator finishes tickets unattended, and something has to queue the next one. (The Factory queues its own jobs from the `factory` label.)
+- Operator finishes tickets unattended, and something has to queue the next one. (Factory Foreman queues its own jobs from the `factory` label.)
 - Work across repos goes stale unnoticed and a daily brief would have caught it.
 - More than 2 workers run at once and tracking handoffs has become a chore.
 
