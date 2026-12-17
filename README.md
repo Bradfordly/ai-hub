@@ -93,7 +93,8 @@ This copies the [project templates](templates/project/), skipping any file that 
 
 - `AGENTS.md`, with the project facts agents read: stack, commands, intentionally public surface, and which security rules to apply.
 - `.claude/CLAUDE.md`, which imports `AGENTS.md`.
-- `.claude/settings.json`, which enables `ai-hub` and `mattpocock-skills`.
+- `.claude/settings.json`, which enables `ai-hub` and `mattpocock-skills` and registers the guard hook.
+- `.claude/hooks/guard.sh`, a `PreToolUse` hook for the Bash and PowerShell tools. It blocks force pushes and recursive deletes outside the workspace. It asks first before a push to the default branch, `gh pr merge`, `cdk deploy`, `terraform apply`, and AWS delete or terminate calls. Unattended agents can then run with fewer permission prompts. `bootstrap.sh` also copies it to `~/.claude/hooks/` and prints the entry that turns it on for every session.
 
 Fill in the TODOs, open Claude Code in the folder, trust it, and run `/setup-matt-pocock-skills` once to configure the issue tracker and domain docs.
 
