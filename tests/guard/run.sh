@@ -14,7 +14,7 @@ done
 fails=0
 json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 
-# expect: deny | ask | allow; ws: main or feature (a repo on that branch), or any other cwd path
+# expect: deny | allow; ws: main or feature (a repo on that branch), or any other cwd path
 check() {
   local expect="$1" ws="$2" cmd="$3" out got dir
   case "$ws" in main | feature) dir="$tmp/$ws" ;; *) dir="$ws" ;; esac
@@ -38,12 +38,12 @@ check deny feature 'git push --mirror origin'
 check deny feature 'npm test && git push --force'
 check deny feature 'git -C sub push --force'
 
-# Pushes to a default branch.
-check ask feature 'git push origin main'
-check ask feature 'git push origin HEAD:master'
-check ask feature 'git push origin --delete main'
-check ask main 'git push'
-check ask main 'git push origin HEAD'
+# Pushes to a default branch (open a PR instead).
+check deny feature 'git push origin main'
+check deny feature 'git push origin HEAD:master'
+check deny feature 'git push origin --delete main'
+check deny main 'git push'
+check deny main 'git push origin HEAD'
 check allow feature 'git push'
 check allow feature 'git push -u origin feature'
 check allow feature 'git push origin feature:feature-2'
@@ -71,22 +71,22 @@ check allow 'C:\work\proj' 'Remove-Item -Recurse C:\Work\Proj\out'
 check deny 'C:\work\proj' 'rm -rf C:\work\other'
 check deny 'C:\work\proj' 'rm -rf C:\work\project-2'
 
-# Merges, deploys, and destructive cloud calls.
-check ask feature 'gh pr merge 12 --squash'
-check ask feature 'npx cdk deploy --all'
-check ask feature 'cdk destroy MyStack'
-check ask feature 'terraform apply -auto-approve'
-check ask feature 'aws ec2 terminate-instances --instance-ids i-1'
-check ask feature 'aws cloudformation delete-stack --stack-name s'
-check ask feature 'aws s3 rm s3://bucket/key --recursive'
-check ask feature 'aws s3 rb s3://bucket'
+# Merges, deploys, and destructive cloud calls (the owner runs these).
+check deny feature 'gh pr merge 12 --squash'
+check deny feature 'npx cdk deploy --all'
+check deny feature 'cdk destroy MyStack'
+check deny feature 'terraform apply -auto-approve'
+check deny feature 'aws ec2 terminate-instances --instance-ids i-1'
+check deny feature 'aws cloudformation delete-stack --stack-name s'
+check deny feature 'aws s3 rm s3://bucket/key --recursive'
+check deny feature 'aws s3 rb s3://bucket'
 check allow feature 'aws s3 ls'
 check allow feature 'aws ec2 describe-instances'
 check allow feature 'cdk synth'
 check allow feature 'terraform plan'
 check allow feature 'gh pr view 12'
 
-# Deny outranks ask; unrelated commands pass.
+# The first match wins across chained commands; unrelated commands pass.
 check deny feature 'gh pr merge 1; git push --force'
 check allow feature 'git status && npm test'
 check allow feature 'echo "done"'
