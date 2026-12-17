@@ -29,6 +29,7 @@ Clone this repo into any environment, whether a laptop, a CI runner, or a headle
 
 - `engineering-principles`: KISS/YAGNI, DRY by the rule of three, 12-factor, and security and cost as requirements.
 - `resiliency`: timeouts, bounded retries, idempotency, cleanup, graceful shutdown, and concurrency ceilings.
+- `delegation-discipline`: coordinators delegate code to Orca workers, escalate only five kinds of decision, and cap workers and retries at 2.
 - `security-baseline`: scanner-first CVEs, CWE checklist, redaction, and finding format.
 - `security-aws`: opt-in AWS checks (IAM, exposure, encryption, cost-based DoS).
 
