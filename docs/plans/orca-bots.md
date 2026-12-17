@@ -2,14 +2,15 @@
 
 Run the hub's agents as Orca bots the way experienced Orca users do: coordinators delegate, every change is proven against its acceptance criteria, guard hooks replace approval prompts, and bot definitions are versioned here.
 
-Settled in a grilling session on 2026-12-15. Each phase ships as its own PR, reviewed by the Reviewer bot. Work the phases in order, because Phase 4 depends on the rule from Phase 2.
+Settled in a grilling session on 2026-12-15. Each phase ships as its own PR, reviewed by the Reviewer bot. Work the phases in order, because Phase 4 depends on the rule from Phase 2. Phase 3 became the factory plugin on 2026-12-17; see [factory.md](factory.md).
 
 ## Decisions
 
 | Topic | Decision |
 |---|---|
 | Planning | Use a Claude chat in each project, not a Planner bot. See [When to add a Planner bot](#when-to-add-a-planner-bot). |
-| Work tracking | GitHub issues in each repo; ai-hub keeps `docs/roadmap.md`. Orca items track bot-to-bot handoffs only. |
+| Work tracking | GitHub issues in each repo; ai-hub keeps `docs/roadmap.md`. Orca items track bot-to-bot handoffs and factory jobs (one item per job), never the backlog itself. |
+| Delivery | The factory plugin turns `factory`-labeled issues into PRs, run by the Factory bot (Engineer re-scoped). See [factory.md](factory.md). |
 | Look-around | Off on every bot. Bots act on automations and handoffs. |
 | Architect | Design consults and ADRs only, on request or by handoff. |
 | Bot definitions | Role-generic `SOUL.md`, skills and an `automations.md` live in the hub. Repo scope and memory stay in each bot's local `MEMORY.md`. |
@@ -17,7 +18,7 @@ Settled in a grilling session on 2026-12-15. Each phase ships as its own PR, rev
 | Guard hook | User-level `~/.claude/settings.json` and `templates/project/.claude/settings.json`. **Deny**: force pushes and recursive deletes outside the workspace. **Ask**: pushes to a default branch, `gh pr merge`, `cdk deploy`, `terraform apply`, and AWS delete or terminate commands. |
 | Shared rule | New rule skill `delegation-discipline`. |
 | Limits | 2 workers at once per coordinating bot; 2 retries on the same failing check, then escalate. |
-| Evidence | `implementer` writes an `## Acceptance evidence` table in each PR body; `code-reviewer`'s Spec axis checks it. |
+| Evidence | `implementer` writes an `## Acceptance evidence` table in each PR body; `code-reviewer`'s Spec axis checks it. Built in factory.md F2. |
 | Reviewer model | Claude, with independence from a separate bot and fresh context. Revisit a Codex reviewer if Codex is installed. |
 | Plugins | Uninstall `superpowers`; keep `mattpocock-skills`, `ai-hub` and `wow-forever`. |
 
@@ -25,8 +26,8 @@ Settled in a grilling session on 2026-12-15. Each phase ships as its own PR, rev
 
 Recommendations 4 (guard hooks) and 5 (lean context).
 
-1. **Guard script.** Add `templates/project/.claude/hooks/guard.sh`, a `PreToolUse` hook for the `Bash` tool. It reads the hook JSON on stdin, matches the command against the deny and ask lists in [Decisions](#decisions), and prints `hookSpecificOutput` with `permissionDecision` set to `deny` or `ask` and a one-line reason. Every other command exits 0 with no output. A recursive delete counts as outside the workspace when its target is absolute, starts with `~`, or climbs out with `..`.
-2. **Fixture tests.** Add `templates/project/.claude/hooks/tests/run.sh` with one case per deny, ask and allow pattern, including look-alikes that must pass (`git push origin feature`, `rm -rf ./build`). Extend `scripts/validate.sh` to run it.
+1. **Guard script.** Add `templates/project/.claude/hooks/guard.sh`, a `PreToolUse` hook for the `Bash` and `PowerShell` tools. It reads the hook JSON on stdin, matches the command against the deny and ask lists in [Decisions](#decisions), and prints `hookSpecificOutput` with `permissionDecision` set to `deny` or `ask` and a one-line reason. Every other command exits 0 with no output. A recursive delete counts as outside the workspace when its target is absolute, starts with `~`, or climbs out with `..`.
+2. **Fixture tests.** Add `tests/guard/run.sh` (outside the template, so it isn't copied into consumer repos) with one case per deny, ask and allow pattern, including look-alikes that must pass (`git push origin feature`, `rm -rf ./build`). Extend `scripts/validate.sh` to run it.
 3. **Template wiring.** Register the hook in `templates/project/.claude/settings.json` with `bash "$CLAUDE_PROJECT_DIR/.claude/hooks/guard.sh"`, and confirm `scripts/new-project.sh` copies the hooks folder.
 4. **User level.** `scripts/bootstrap.sh` copies `guard.sh` to `~/.claude/hooks/` and prints the `hooks` block to add to `~/.claude/settings.json`. Keep the user file a manual merge, because Orca's own agent hooks live in it and must stay.
 5. **Verify on this machine.** On Windows under Orca's full-access chat mode, confirm a denied command is blocked and an ask command prompts. If `ask` doesn't prompt under full access, move those commands to `deny` and record that in the PR.
@@ -46,26 +47,26 @@ Recommendations 1 (coordinators delegate), 3 (narrow escalation) and 6 (review c
 
 **Done when** `validate.sh` exits 0 and the rule reads as positive steering, with each prohibition paired with its target behavior.
 
-## Phase 3: Delivery gate
+## Phase 3: The factory
 
-Recommendation 2 (design, approval, build, evidence, independent review).
+Recommendation 2 (design, approval, build, evidence, independent review), delivered by the factory plugin. Its phases F1 to F5 are in [factory.md](factory.md).
 
-1. **`agents/implementer.md`**, following `docs/authoring-agents.md`:
-   - Builds one ticket test-first and writes the PR body.
-   - Preloads `tdd`, `pr`, `engineering-principles`, `resiliency` and `delegation-discipline`; the retry limit applies to the worker too.
-   - Leaves out `isolation: worktree`, because Orca already runs each worker in its own worktree.
-   - The PR body ends with `## Acceptance evidence`: a table with one row per acceptance criterion in the issue, giving the criterion, the test or command that proves it, and the observed result.
-   - It finishes by reporting the PR. The coordinating bot sends the head to Reviewer, since a subagent can't start another subagent.
-2. **`agents/code-reviewer.md`.** The Spec axis checks the evidence table: every acceptance criterion has a row, and each cited test exists and exercises that criterion. A missing or unproven row is `should-fix`.
-3. **`docs/roadmap.md`.** Remove `implementer` from planned agents (done here, without isolation) and remove the "Project-level hooks" enhancement (done in Phase 1).
+The `implementer` agent from this phase's first draft is built in factory.md F2:
 
-**Done when** `validate.sh` exits 0, and one real issue in a consumer repo goes through Engineer, implementer and Reviewer to a PR whose evidence table Reviewer has checked.
+- Preloads `tdd`, `pr`, `engineering-principles`, `resiliency` and `delegation-discipline`.
+- Has no `isolation` field, because Orca already runs each worker in its own worktree.
+- Ends the PR body with `## Acceptance evidence`: one row per acceptance criterion, giving the criterion, the test or command that proves it, and the observed result.
+- `code-reviewer`'s Spec axis checks that table: a missing or unproven row is `should-fix`.
+
+Also remove the "Project-level hooks" enhancement from `docs/roadmap.md`, since Phase 1 delivered it.
+
+**Done when** factory.md F5 is done.
 
 ## Phase 4: Bots as code
 
 Recommendation 9 (one bot per role across projects, with project notes in memory).
 
-1. **ADR `docs/adr/0005-orca-bots-live-in-the-hub.md`:**
+1. **ADR `docs/adr/0006-orca-bots-live-in-the-hub.md`:**
    - Bot definitions live in `orca/bots/<name>/` (`SOUL.md`, `skills/`, `automations.md`) and stay project-agnostic.
    - Domain bots live in their plugin, for example `plugins/wow-forever/orca/bots/forever/`.
    - Memory and repo scope stay local, because Orca owns `MEMORY.md` and it holds the owner's facts.
@@ -73,12 +74,17 @@ Recommendation 9 (one bot per role across projects, with project notes in memory
 2. **Import the bots.**
    - Copy the SOULs of `reviewer`, `architect`, `engineer`, `operator` and `forever`, plus forever's `install-forever-addon` skill.
    - Strip repo names into a line in each bot's local `MEMORY.md` (Reviewer's three repos, for example).
-   - Rewrite Architect's SOUL to design consults and ADRs only, on request or by handoff.
-   - Have Engineer and Operator load `ai-hub:delegation-discipline`.
+   - **Re-scope Engineer as Factory.** It runs the `factory:factory` skill, and in the hub it lives at `orca/bots/factory/`. Rename the bot in the Orca app.
+   - **Change the merge policy in memory.** Engineer's and Reviewer's lines about the owner always merging get replaced with a new one: factory jobs that meet factory.md's auto-merge conditions merge automatically, and every other PR still waits for the owner. Use `orca bot memory forget` for the old lines. Nits still block, and approvals are still never posted on PRs.
+   - **Rewrite Architect's SOUL** to design consults and ADRs only, on request or by handoff, including the factory's NEEDS-DESIGN handoffs.
+   - **Reviewer** skips PRs on `factory/*` branches, because the factory reviews those itself.
+   - **Operator** proposes `factory` issues for failing CI on the default branch, Dependabot alerts and scanner gaps, and you add the label.
+   - Have Factory and Operator load `ai-hub:delegation-discipline`.
 3. **`automations.md` per bot**, giving each intended automation's name, trigger, schedule and prompt with repo lists as placeholders:
    - Reviewer: review new PRs, triage security alerts, weekly security sweep.
    - Operator: CI failures, once it has a GitHub connector.
-   - Engineer and Architect: none.
+   - Factory: the triggers in factory.md's [Factory bot triggers](factory.md#factory-bot-triggers).
+   - Architect: none.
 4. **`scripts/sync-bots.sh`.**
    - Copies `SOUL.md` and `skills/` into existing `~/.orca/bots/<name>/` folders; it never creates bots.
    - Records the hash of each synced SOUL in `~/.orca/bots/<name>/.ai-hub-sync`.
@@ -88,8 +94,8 @@ Recommendation 9 (one bot per role across projects, with project notes in memory
 5. **`scripts/validate.sh`.** Extend the project-name leak check to `orca/` and to every consumer repo name, not only `bradfordly-games`.
 6. **In the Orca app** (owner):
    - Turn look-around off on every bot.
-   - Connect GitHub to Operator.
-   - Create Operator's automation from its `automations.md`.
+   - Connect GitHub to Operator and Factory.
+   - Create Operator's and Factory's automations from their `automations.md`.
    - Resume the bots.
 
 **Done when** `sync-bots.sh --check` reports no drift for all five bots, `validate.sh` exits 0, and no bot has look-around on.
@@ -112,7 +118,7 @@ Recommendations 7 (per-worktree services) and 8 (Folder Workspaces for cross-rep
 
 Add one when any of these is true, and give it the `status-brief` skill and a weekday brief automation:
 
-- Engineer or Operator finish tickets unattended, and something has to queue the next one.
+- Operator finishes tickets unattended, and something has to queue the next one. (The Factory queues its own jobs from the `factory` label.)
 - Work across repos goes stale unnoticed and a daily brief would have caught it.
 - More than 2 workers run at once and tracking handoffs has become a chore.
 
@@ -131,3 +137,4 @@ Add one when any of these is true, and give it the `status-brief` skill and a we
 - Per-worktree services: [stablyai/orca#29806](https://github.com/stablyai/orca/discussions/29806).
 - Folder Workspaces for cross-repo work: [stablyai/orca#50773](https://github.com/stablyai/orca/discussions/50773).
 - One bot per role with project notes in memory: [stablyai/orca#45748](https://github.com/stablyai/orca/discussions/45748).
+- Which GitHub events start a bot: `orca automations trigger-options` (Orca 1.4.311).
