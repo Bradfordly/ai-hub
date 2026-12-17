@@ -1,6 +1,6 @@
 # The factory is an opt-in plugin, written from scratch under MIT
 
-The software factory (GitHub issues in, merged pull requests out, run by the Orca Factory Foreman bot) lives in `plugins/factory/` as its own Claude Code plugin, listed in the hub's `marketplace.json` and installed opt-in. This extends 0004 from domain plugins to heavy engineering workflows.
+The software factory (GitHub issues in, merged pull requests out, run from a repo chat in Orca and an hourly Orca automation) lives in `plugins/factory/` as its own Claude Code plugin, listed in the hub's `marketplace.json` and installed opt-in. This extends 0004 from domain plugins to heavy engineering workflows.
 
 Three constraints drove this:
 
