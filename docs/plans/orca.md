@@ -12,7 +12,7 @@ Settled in grilling sessions on 2026-12-15 and 2026-12-17. Each phase ships as i
 | Bots | None for now. Reviewer, Architect, Operator and Factory Foreman were retired on 2026-12-17. WoWForever Helper is the owner's call. |
 | Work tracking | GitHub issues in each repo; ai-hub keeps `docs/roadmap.md`. |
 | Delivery | The factory plugin turns `factory`-labeled issues into PRs. It runs from the repo's chat, and an hourly Orca automation per repo (not a bot) runs it unattended. See [factory.md](factory.md). |
-| Guard hook | User-level `~/.claude/settings.json` and `templates/project/.claude/settings.json`. **Deny**: force pushes and recursive deletes outside the workspace. **Ask**: pushes to a default branch, `gh pr merge`, `cdk deploy`, `terraform apply`, and AWS delete or terminate commands. |
+| Guard hook | User-level `~/.claude/settings.json` and `templates/project/.claude/settings.json`. **Deny**: force pushes, recursive deletes outside the workspace, pushes to a default branch, `gh pr merge`, `cdk deploy`, `terraform apply`, and AWS delete or terminate commands. Everything is deny because Orca's full-access chats run a hook's "ask" without prompting (verified 2026-12-17). |
 | Shared rule | New rule skill `delegation-discipline`. |
 | Limits | 2 workers at once per coordinator; 2 retries on the same failing check, then escalate. |
 | Evidence | `implementer` writes an `## Acceptance evidence` table in each PR body; `code-reviewer`'s Spec axis checks it. Built in factory.md F2. |
@@ -23,11 +23,11 @@ Settled in grilling sessions on 2026-12-15 and 2026-12-17. Each phase ships as i
 
 Recommendations 4 (guard hooks) and 5 (lean context).
 
-1. **Guard script.** Add `templates/project/.claude/hooks/guard.sh`, a `PreToolUse` hook for the `Bash` and `PowerShell` tools. It reads the hook JSON on stdin, matches the command against the deny and ask lists in [Decisions](#decisions), and prints `hookSpecificOutput` with `permissionDecision` set to `deny` or `ask` and a one-line reason. Every other command exits 0 with no output. A recursive delete counts as outside the workspace when its target is absolute, starts with `~`, or climbs out with `..`.
-2. **Fixture tests.** Add `tests/guard/run.sh` (outside the template, so it isn't copied into consumer repos) with one case per deny, ask and allow pattern, including look-alikes that must pass (`git push origin feature`, `rm -rf ./build`). Extend `scripts/validate.sh` to run it.
+1. **Guard script.** Add `templates/project/.claude/hooks/guard.sh`, a `PreToolUse` hook for the `Bash` and `PowerShell` tools. It reads the hook JSON on stdin, matches the command against the deny list in [Decisions](#decisions), and prints `hookSpecificOutput` with `permissionDecision` set to `deny` and a one-line reason that says what to do instead. Every other command exits 0 with no output. A recursive delete counts as outside the workspace when its target is absolute, starts with `~`, or climbs out with `..`.
+2. **Fixture tests.** Add `tests/guard/run.sh` (outside the template, so it isn't copied into consumer repos) with one case per deny and allow pattern, including look-alikes that must pass (`git push origin feature`, `rm -rf ./build`). Extend `scripts/validate.sh` to run it.
 3. **Template wiring.** Register the hook in `templates/project/.claude/settings.json` with `bash "$CLAUDE_PROJECT_DIR/.claude/hooks/guard.sh"`, and confirm `scripts/new-project.sh` copies the hooks folder.
 4. **User level.** `scripts/bootstrap.sh` copies `guard.sh` to `~/.claude/hooks/` and prints the `hooks` block to add to `~/.claude/settings.json`. Keep the user file a manual merge, because Orca's own agent hooks live in it and must stay.
-5. **Verify on this machine.** In an Orca chat with full access, confirm a denied command is blocked and an ask command prompts. If `ask` doesn't prompt under full access, move those commands to `deny` and record that in the PR.
+5. **Verify on this machine.** In an Orca chat with full access, confirm a denied command is blocked. Done 2026-12-17: denies block, and an `ask` ran without a prompt, so every rule is now `deny`.
 6. **Lean context** (owner, local). Run `claude plugin uninstall superpowers`, and delete the old synced WoW skills (`ah-margin-calc`, `forever-research`, `macro-writer`) in claude.ai so the `wow-forever` plugin versions load.
 
 **Done when** the fixture tests pass in `validate.sh`, step 5 is checked by hand, and `/context` shows no `superpowers` skills and one copy of each WoW skill.

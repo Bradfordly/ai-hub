@@ -66,7 +66,7 @@ Settled on 2026-12-17. This plan is Phase 3 of [orca.md](orca.md). It depends on
 
 The merge uses `--match-head-commit <reviewed sha>`, so anything pushed after the review can't merge unreviewed. When any condition fails, the PR is marked ready with `factory:ready`, and `decision.md` says which condition failed.
 
-The guard hook still asks before any `gh pr merge` an agent types itself. `factory merge` is the one automated merge path. Its conditions are the control, because a hook sees the command an agent runs, not what a script does inside it.
+The guard hook blocks any `gh pr merge` an agent types itself. `factory merge` is the one automated merge path. Its conditions are the control, because a hook sees the command an agent runs, not what a script does inside it.
 
 ## Where things live
 
