@@ -44,6 +44,12 @@ Run this in a shell:
 claude plugin install ai-hub --marketplace Bradfordly/ai-hub
 ```
 
+To pick up later commits, refresh the marketplace, update each plugin you installed, then restart Claude Code:
+
+```bash
+claude plugin marketplace update ai-hub && claude plugin update ai-hub@ai-hub
+```
+
 The plugin declares `mattpocock-skills` as a dependency and installs it too. Agents appear as `ai-hub:<name>`. Alternatively, run the script from a clone:
 
 ```bash
