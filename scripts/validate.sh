@@ -46,11 +46,35 @@ for tests in "$REPO"/plugins/*/tests/run.sh; do
   sh "$tests" >/dev/null || { err "$tests failed; run it for details"; }
 done
 
+# Plugins track commits: Claude Code versions each install by its commit SHA when no manifest sets one.
+# So no manifest sets a version, and strict validation lets its missing-version warning through.
+manifests=("$REPO/.claude-plugin/marketplace.json")
+for root in "${roots[@]}"; do manifests+=("$root/.claude-plugin/plugin.json"); done
+for manifest in "${manifests[@]}"; do
+  if grep -q '"version"' "$manifest"; then
+    err "$manifest: remove \"version\" so updates track commits; a version pins every install until someone bumps it"
+  fi
+done
+
+# Strict validation of manifest $1 that passes when its only warnings are the missing version.
+# Any error, any other warning, or output this can't read fails, and prints the report.
+validate_manifest() {
+  local out warnings versions
+  out="$(claude plugin validate "$1" --strict 2>&1)" && return 0
+  warnings="$(printf '%s\n' "$out" | sed -n 's/.*Found \([0-9][0-9]*\) warnings\{0,1\}:.*/\1/p' | awk '{n += $1} END {print n + 0}')"
+  versions="$(printf '%s\n' "$out" | grep -c 'version: No version specified' || true)"
+  if [ "$versions" -gt 0 ] && [ "$warnings" -eq "$versions" ] &&
+    ! printf '%s\n' "$out" | grep -q 'Found [0-9][0-9]* errors\{0,1\}:'; then
+    return 0
+  fi
+  printf '%s\n' "$out" >&2
+  return 1
+}
+
 if command -v claude >/dev/null 2>&1; then
-  for root in "${roots[@]}"; do
-    claude plugin validate "$root/.claude-plugin/plugin.json" --strict || fail=1
+  for manifest in "${manifests[@]}"; do
+    validate_manifest "$manifest" || fail=1
   done
-  claude plugin validate "$REPO/.claude-plugin/marketplace.json" --strict || fail=1
 else
   echo "claude CLI not found; skipped plugin manifest validation" >&2
 fi
