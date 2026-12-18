@@ -18,7 +18,7 @@ Settled on 2026-12-17. This plan is Phase 3 of [orca.md](orca.md). It depends on
 | Merging | Low-risk jobs that meet every [auto-merge condition](#auto-merge) merge automatically. Every other job ends READY for you to merge. Merging is the approval. |
 | Findings | Every finding blocks, nits included. After 3 build rounds the job goes to `needs-human`. |
 | Spine | One bash script, `factory`, using `gh` and its `--jq`. Job state is plain-text files. No Python, Node or jq. It is the only thing that changes a job's stage, and it refuses illegal moves. |
-| Builder | One Orca worker per job in its own top-level worktree (`worker-start --worktree new-top-level --setup run`), kept open across rounds. It follows the `implementer` agent. |
+| Builder | One Orca worker per job in its own top-level worktree on the job's branch, kept open across rounds. It hands each round to the `implementer` agent. |
 | Other stages | Subagents of the coordinating chat: intake, spec and approver are new plugin agents; the review lenses are the hub's `code-reviewer` and `security-reviewer`. |
 | Concurrency | At most 2 jobs at once, starting at 1. |
 | Models | Builder, intake, spec and approver run on Opus, with Fable as a per-repo setting for intake. `code-reviewer` runs on Sonnet; `security-reviewer` runs only when intake flags a security surface. |
@@ -73,7 +73,9 @@ The guard hook blocks any `gh pr merge` an agent types itself. `factory merge` i
 ```
 plugins/factory/
   .claude-plugin/plugin.json
+  README.md
   skills/factory/SKILL.md           the pipeline the coordinating chat runs
+  skills/factory/briefs.md          what the coordinator sends to Orca workers
   skills/factory/scripts/factory    the spine
   skills/factory-setup/SKILL.md     installs the factory into one repo
   agents/factory-intake.md
@@ -137,7 +139,7 @@ Each phase ships as its own PR.
 - a gate failure for a changed protected path;
 - a merge refusal for each auto-merge condition.
 
-**Done 2026-12-17.** 101 cases, including all 157 illegal moves, run in parallel lanes in about 35 seconds on Windows. The file contracts that agents write to live in `factory help`, so F2's skill and agents point there instead of restating them. F1 settled these details:
+**Done 2026-12-17.** 106 cases, including all 157 illegal moves, run in parallel lanes in about 35 seconds on Windows. The file contracts that agents write to live in `factory help`, so F2's skill and agents point there instead of restating them. F1 settled these details:
 
 - **`ci=required|none`** in `.factory/config` says whether the repo has CI. With `required`, a PR with no checks reported waits rather than counting as passed, because checks can appear a few seconds after a push.
 - **A merge conflict goes back to the builder** as a new round, or to `needs-human` once the rounds are used up. The plan didn't cover conflicts, and READY would stall an unattended job on work the builder can do.
@@ -157,6 +159,16 @@ Each phase ships as its own PR.
 6. In `docs/roadmap.md`, mark `implementer` as done.
 
 **Done when** `validate.sh` exits 0, including `claude plugin validate` on the new plugin.
+
+**Done 2026-12-17.** A headless `/factory:factory status` in a repo with no `.factory/config` loads the skill, runs the spine from the skill's folder, and points to setup. F2 settled these details:
+
+- **Your feedback is never merged past.** The spine changed: `factory merge` sends waiting feedback, and any new `/factory` comments, to a build round before anything merges or waits on you. `has-work` notices feedback waiting on a job in merge, ready or needs-human. Four new cases bring the tests to 110.
+- **The skill creates the builder's worktree first,** with `orca worktree create --branch factory/<n>-<slug>`, then starts the worker in it. `worker-start` can't name a branch, and the gate finds a job's worktree by its branch.
+- **The builder worker hands each round to the `ai-hub:implementer` subagent,** and continues the same one with SendMessage in later rounds. Orca starts a worker as a plain Claude chat, so this is how the implementer's model and preloaded skills apply.
+- **Stage agents only read.** The coordinator saves each answer, as returned, to its file, so no stage agent can write into the checkout. Intake has no shell. Spec and the approver have one, for `gh` and `git` reads, like the reviewers.
+- **An ADR PR says `Refs #<n>`,** so merging the design leaves the issue open for the spec.
+- **Each run refreshes `~/.factory/bin/factory`** from the plugin, so the precheck never runs a stale spine. The printed automation command uses absolute paths, because a precheck may run where `~` doesn't expand.
+- **`factory` depends on `ai-hub`** for `implementer`, the reviewers and `architect`.
 
 ### F3: First repo
 

@@ -410,6 +410,9 @@ cmd_queue() {
 job_work() { # sets WORK to why the current job can move on, or nothing
   WORK=""
   case $(stage) in
+    merge | ready | needs-human) [ -s "$J/feedback.md" ] && WORK="your feedback is waiting" && return 0 ;;
+  esac
+  case $(stage) in
     intake | spec | build | gate | review | decide) WORK="resume $(stage)" ;;
     merge)
       if [ "$CI" = none ]; then WORK="resume merge"; else
@@ -687,6 +690,15 @@ cmd_merge() {
     CLOSED) die "PR #$pr is closed; stop the job with: factory reject $N" ;;
   esac
 
+  # Your feedback comes first: a build round takes it before the PR merges or waits on you.
+  collect_comments
+  if [ -s "$J/feedback.md" ]; then
+    open_round build < /dev/null || exit 2
+    put tries 1
+    move build
+    return 0
+  fi
+
   # Conditions 1 to 3: the repo opted in, the job is low risk, and the approver saw no trigger.
   s=$(surfaces) t=$(field "$J/decision.md" Triggers)
   if [ "$AUTO_MERGE" != low ]; then
@@ -761,7 +773,7 @@ cmd_feedback() {
   [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: factory feedback <job> [-]"
   job "$1"
   case $(stage) in done | rejected) die "#$N is $(stage)" ;; esac
-  local text pr id n=0
+  local text
   if [ "${2:-}" = - ]; then
     text=$(tr -d '\r')
     [ -n "$text" ] || die "no feedback on stdin"
@@ -770,17 +782,22 @@ cmd_feedback() {
     return 0
   fi
   [ -z "${2:-}" ] || die "usage: factory feedback <job> [-]"
+  collect_comments
+  [ "$COLLECTED" -gt 0 ] || { say "#$N: no new /factory comments from you on #$TALK"; return 1; }
+  say "#$N: saved $COLLECTED comment(s) for the next build round"
+}
+collect_comments() { # append your new /factory comments to feedback.md; sets COLLECTED and TALK
+  local id text
+  COLLECTED=0
   talk
   feedback_ids "$TALK" "$(get feedback-seen)"
-  [ -n "$IDS" ] || { say "#$N: no new /factory comments from you on #$TALK"; return 1; }
   for id in $IDS; do
     text=$(gh api "repos/{owner}/{repo}/issues/comments/$id" --jq .body) || die "could not read comment $id"
     text=$(printf '%s' "$text" | tr -d '\r' | sed '1s|^/factory[[:space:]]*||')
     printf '### Comment %s on #%s\n\n%s\n\n' "$id" "$TALK" "$text" >> "$J/feedback.md"
     put feedback-seen "$id"
-    n=$((n + 1))
+    COLLECTED=$((COLLECTED + 1))
   done
-  say "#$N: saved $n comment(s) for the next build round"
 }
 
 cmd_reject() {

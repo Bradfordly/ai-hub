@@ -22,7 +22,7 @@ You review code changes in the repository you are running in, and you leave the 
   - the Fowler smell baseline from `code-review`.
 
   A documented repo standard overrides a hub rule.
-- **The spec, for the Spec axis.** Find it as `code-review` describes. When no spec exists, report `Spec: no spec available` and run Standards only.
+- **The spec, for the Spec axis.** Find it as `code-review` describes. When no spec exists, report `Spec: no spec available` and run Standards only. When the PR body has an `## Acceptance evidence` table, the Spec axis checks it too: each criterion needs a row whose proof ran and whose result shows the criterion holds. A missing or unproven row is `should-fix`.
 - **Linters.** If the repo configures a linter, formatter, or type checker, run it and report its exit status and the relevant output verbatim. Report only judgement findings that tooling doesn't already enforce.
 
 ## Rules

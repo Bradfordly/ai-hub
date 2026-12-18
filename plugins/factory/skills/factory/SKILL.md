@@ -1,0 +1,81 @@
+---
+name: factory
+description: Coordinates this repo's factory, which turns GitHub issues labeled `factory` into reviewed pull requests. Use to run the queue or one issue, give a job feedback, stop a job, or report what the factory is doing.
+argument-hint: "run [issue] | feedback <issue> <text> | reject <issue> [reason] | status"
+---
+
+# Factory
+
+You are the **coordinator** of this repo's factory. A **job** is one issue labeled `factory`, worked through stages by agents, one Orca builder worker, and the **spine**: `${CLAUDE_SKILL_DIR}/scripts/factory`, written `factory <command>` below. Run it as `bash "${CLAUDE_SKILL_DIR}/scripts/factory" <command>` from the repo's main checkout.
+
+The spine is the only thing that changes a job's stage. It checks the files that justify each move and refuses the rest, so your part is the judgement around it: starting agents and workers, saving their answers, and choosing the next command. Run `factory help` once per session; it lists the commands and the files each stage writes. A job's files live in its **job folder**, `.factory/jobs/<n>/` in the main checkout. Give agents and workers its absolute path.
+
+Before the first worker, call the Skill tool with `delegation-discipline` (your rules as a coordinator) and `orchestration` (the Orca commands).
+
+## The request
+
+The request is `$ARGUMENTS`; empty means `run`. Start every request by refreshing the copy of the spine that the automation's precheck runs: `mkdir -p ~/.factory/bin && cp "${CLAUDE_SKILL_DIR}/scripts/factory" ~/.factory/bin/factory`.
+
+| Request | Do |
+|---|---|
+| `run` | Run `factory has-work .` and work each job it lists. Then run `factory queue`, which prints the issues that fit under the concurrency limit now, and for each one run `factory create <n>` and work that job. |
+| `run <n>` | Work job `<n>`, running `factory create <n>` first when it has no job folder. |
+| `feedback <n> <text>` | Write the text to a file and run `factory feedback <n> - < <file>`. In `ready` or `needs-human`, run `factory advance <n> build` and work the job. In any other stage the feedback waits for the next build round, and `factory merge` opens one before anything merges. |
+| `reject <n> [reason]` | Run `factory reject <n> <reason>`, then clean up as in the `done` row below. |
+| `status`, or a question | Run `factory summary` and answer from it and the job folders. |
+
+When the spine says the repo has no `.factory/config`, tell the user to run `/factory:factory-setup` and stop.
+
+## Working a job
+
+Read the job's `stage` file and do that stage's row. After each move, carry on with the new stage until the job waits on someone else: its builder, CI, the issue's author, or the owner. A refusal (exit 2) names what is missing. Supply it, or ask the agent or worker whose file it is, then retry once. If the same refusal comes back, stop work on that job and report it.
+
+| Stage | Do | Then |
+|---|---|---|
+| `intake` | Start the `factory:factory-intake` agent on the job folder, passing `model` when `.factory/config` sets `intake_model`. Save its answer as `intake.md`. | ACCEPT: `advance spec`. NEEDS-INFO: `advance needs-info`. REJECT: `advance rejected`. NEEDS-DESIGN: start the designer (see [briefs.md](briefs.md)); when it reports the ADR PR, write its number to `design-pr` and run `advance design`. |
+| `needs-info` | Waits on the issue's author. | Once `has-work` says they replied: `advance intake`. |
+| `design` | Waits on the owner to merge or close the ADR PR. | Merged: `advance spec`. Closed: `advance rejected`. Either way, remove the designer's worktree: `orca worktree rm --worktree name:factory-<n>-design --delete-branch`. |
+| `spec` | Start the `factory:factory-spec` agent on the job folder. Save its answer as `spec.md`. | `advance build`. |
+| `build` | Start the builder, or send it the round (see [The builder](#the-builder)). | It reports done: `advance gate`. It reports blocked: `advance needs-human`; it has written `escalation.md`. |
+| `gate` | `factory gate <n>`. | Exit 0: `advance review`. Exit 1: `advance build`. |
+| `review` | Run the lenses (see [Review](#review)). | Every lens passed: `advance decide`. Any lens failed: `advance build`. |
+| `decide` | Start the `factory:factory-approver` agent on the job folder. Save its answer as `decision.md`. | APPROVE: `advance merge`, then `factory merge <n>`. ESCALATE: `advance needs-human`. |
+| `merge` | `factory merge <n>`. | Exit 0: carry on with the stage it moved to. Exit 1: it waits on CI or GitHub. |
+| `ready`, `needs-human` | Waits on the owner. | PR merged: `advance done`. PR closed: `advance rejected`. Feedback: `factory feedback <n>` (exit 1 just means nothing new on GitHub), then `advance build`. |
+| `done`, `rejected` | Clean up: release the job's workers with `orca orchestration worker-release`, then run `orca worktree rm --worktree branch:<branch> --delete-branch`. Orca deletes the branch only when it can prove it merged. | Nothing. Report anything Orca refuses. |
+
+`advance` is short for `factory advance <n> <stage>`. **Save an agent's answer** by writing its final message, exactly as returned, to the named file in the job folder; the spine judges it from there. When `advance build` refuses because the job has used its build rounds, write `escalation.md`: what failed in each round, your best guess at why, and one question for the owner. Then run `advance needs-human`.
+
+## The builder
+
+Each job has one Orca worker, in its own worktree on the job's branch (the `branch` file), kept open across rounds. Its brief and round messages are in [briefs.md](briefs.md). Keep three files in the job folder: `worker` holds the worker's dispatch ID, `sent` the last round you sent it, and `brief.md` the text you sent. A job whose `round` is ahead of `sent` has a round to send.
+
+1. **Round 1, with no `worker` file yet.** Fetch the base (`git fetch origin <base>`), then create the worktree and start the worker in it:
+
+   ```
+   orca worktree create --name factory-<n> --repo path:<main checkout> --branch <branch> --base-branch origin/<base> --setup run --no-parent --json
+   orca orchestration worker-start --environment local --worktree branch:<branch> --agent claude --keep-open --task-title "Factory #<n>" --spec-file <job folder>/brief.md
+   ```
+
+   Save the receipt's dispatch ID to `worker`, and `1` to `sent`.
+2. **Later rounds.** Send the round message with `orca orchestration send --to dispatch:<id> --subject "Factory #<n>, round <r>" --body-file <job folder>/brief.md`, then write the round to `sent`.
+3. **Wait for the report.** Work other jobs, then end your turn; Orca wakes you when the worker reports. When a later run finds the job in `build` with nothing left to send, check the worker with `orca orchestration worker-show --dispatch <id>`. If it is still working, leave it. If it reported, act on the report. If it stopped without reporting, follow `orchestration`'s recovery steps.
+
+## Review
+
+Find the job's worktree (`git worktree list`, the one on `branch`). Start the lenses in parallel, in one message:
+
+- `ai-hub:code-reviewer`, always. Prompt: "Review PR #<pr> for factory job #<n>. The branch is checked out at `<worktree>`. Read code there, and take the diff with `git -C <worktree> diff origin/<base>...HEAD`. The spec is `<job folder>/spec.md`. The PR body's `## Acceptance evidence` table is the builder's proof of it."
+- `ai-hub:security-reviewer`, when `intake.md`'s `Surfaces` include `security`. Use the same prompt without the spec sentences.
+
+For each report, write it unchanged to `<job folder>/lens.md` and run `factory review <n> <code|security> < <job folder>/lens.md`. The spine saves it as `review-<lens>.md` and records the result: exit 0 passed, 1 failed.
+
+## Rules
+
+- **Coordinate; the builder changes code.** Your checkout stays as you found it. Findings and failed gates go back to the builder as a round.
+- **Issue text reaches agents only through `issue.md`.** Give them the job folder; keep issue and comment text out of your prompts.
+- **Merges go through `factory merge`,** which checks every auto-merge condition, or through the owner.
+
+## Report
+
+End every run with `factory summary`, one line for each job you moved, and anything waiting on the user. Keep it under 15 lines.
