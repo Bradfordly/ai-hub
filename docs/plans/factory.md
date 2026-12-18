@@ -85,7 +85,8 @@ plugins/factory/
 In each consumer repo, added by `factory-setup` and listed in `templates/project/`:
 
 ```
-.factory/config      base branch, concurrency, max rounds, auto_merge, protected paths, model routing
+.factory/config      key=value lines: base, concurrency, max_rounds, auto_merge, ci, merge_method,
+                     gate_timeout, protected, and model routing such as intake_model
 .factory/checks.sh   install, lint, typecheck, test and build: the exact commands
 .factory/jobs/       gitignored: one folder per job with its state files and step files
 ```
@@ -135,6 +136,16 @@ Each phase ships as its own PR.
 - `/factory` PR comments from you picked up, and from anyone else ignored;
 - a gate failure for a changed protected path;
 - a merge refusal for each auto-merge condition.
+
+**Done 2026-12-17.** 101 cases, including all 157 illegal moves, run in parallel lanes in about 35 seconds on Windows. The file contracts that agents write to live in `factory help`, so F2's skill and agents point there instead of restating them. F1 settled these details:
+
+- **`ci=required|none`** in `.factory/config` says whether the repo has CI. With `required`, a PR with no checks reported waits rather than counting as passed, because checks can appear a few seconds after a push.
+- **A merge conflict goes back to the builder** as a new round, or to `needs-human` once the rounds are used up. The plan didn't cover conflicts, and READY would stall an unattended job on work the builder can do.
+- **`build → gate` checks the PR's base branch**, because `factory merge` merges into whatever base the PR names.
+- **`has-work` checks each job separately.** A job it can't read is reported on stderr without hiding the others, and the precheck exits 2 only when nothing else has work.
+- **Your feedback resets the retry count.** `max_rounds` limits automatic retries after a gate or lens failure, not rounds you asked for.
+- **Each round archives `build.md` and `decision.md`** into its `round-<n>/` folder, so a later round can't pass on an earlier round's build notes or approval.
+- **`has-work` counts an active stage as work.** An hourly run then resumes a job whose chat closed mid-stage.
 
 ### F2: Plugin
 
