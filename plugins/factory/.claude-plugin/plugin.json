@@ -6,5 +6,6 @@
   "author": { "name": "Bradfordly", "url": "https://github.com/Bradfordly" },
   "repository": "https://github.com/Bradfordly/ai-hub",
   "license": "MIT",
-  "keywords": ["factory", "github", "issues", "pull-requests", "orca", "automation"]
+  "keywords": ["factory", "github", "issues", "pull-requests", "orca", "automation"],
+  "dependencies": [{ "name": "ai-hub" }]
 }

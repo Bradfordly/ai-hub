@@ -11,7 +11,7 @@ Clone this repo into any environment, whether a laptop, a CI runner, or a headle
 | [`agents/`](agents/) | Project-agnostic subagent profiles |
 | [`rules/`](rules/) | Standards, written as reference skills that agents preload ([why](docs/adr/0002-rules-are-reference-skills.md)) |
 | [`skills/`](skills/) | Workflow skills (none yet; upstream skills cover the flow) |
-| [`plugins/`](plugins/) | Opt-in domain plugins, such as [`wow-forever`](plugins/wow-forever/) ([why](docs/adr/0004-domain-plugins-live-under-plugins.md)) |
+| [`plugins/`](plugins/) | Opt-in plugins ([why](docs/adr/0004-domain-plugins-live-under-plugins.md)): [`factory`](plugins/factory/) turns labeled GitHub issues into reviewed PRs, and [`wow-forever`](plugins/wow-forever/) is WoW: Forever strategy |
 | [`templates/project/`](templates/project/) | Starter `AGENTS.md` and Claude settings for a new repo |
 | [`scripts/`](scripts/) | `bootstrap.sh`, `new-project.sh`, `validate.sh` |
 | [`docs/`](docs/) | [ADRs](docs/adr/), [agent authoring guide](docs/authoring-agents.md), [roadmap](docs/roadmap.md) |
@@ -24,6 +24,7 @@ Clone this repo into any environment, whether a laptop, a CI runner, or a headle
 | `code-reviewer` | Two-axis (Standards and Spec) diff review, ending in `LGTM` or `CHANGES REQUESTED`. Read-only | `code-review`, `engineering-principles`, `resiliency` |
 | `security-reviewer` | Scanner-first CVE pass plus a CWE review. Read-only | `security-baseline` (and `security-aws` on demand) |
 | `docs-writer` | Diátaxis- and Google-style docs, verified against the code | `writing-for-agents` |
+| `implementer` | Builds one ticket test-first in its own worktree, and opens a draft PR that ends with an acceptance evidence table | `tdd`, `pr`, `engineering-principles`, `resiliency`, `delegation-discipline` |
 
 ### Rules
 

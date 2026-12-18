@@ -8,7 +8,13 @@
     {
       "name": "ai-hub",
       "source": "./",
-      "description": "Agents (architect, code-reviewer, docs-writer, security-reviewer) and rule skills, built on mattpocock-skills.",
+      "description": "Agents (architect, code-reviewer, docs-writer, implementer, security-reviewer) and rule skills, built on mattpocock-skills.",
+      "category": "engineering"
+    },
+    {
+      "name": "factory",
+      "source": "./plugins/factory",
+      "description": "Turns GitHub issues labeled factory into reviewed pull requests, built by Orca workers, with auto-merge for low-risk jobs a repo opts in to. Opt-in, one repo at a time; installs ai-hub.",
       "category": "engineering"
     },
     {

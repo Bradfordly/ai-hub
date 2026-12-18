@@ -693,6 +693,21 @@ lane_has_work() {
   run 0 hw
   has '#12: your /factory feedback on #12'
 
+  begin "has-work: your chat feedback waiting on a job in merge"
+  fresh
+  job 12 merge pr=34 'feedback.md=Keep the old flag.'
+  fake "$CHECKS34" <<< pending
+  fake_rc "$CHECKS34" 8
+  run 0 hw
+  has '#12: your feedback is waiting'
+
+  begin "has-work: your chat feedback waiting on a ready job"
+  fresh
+  job 12 ready pr=34 'feedback.md=Keep the old flag.'
+  fake 'pr view 34 --json state' <<< OPEN
+  run 0 hw
+  has '#12: your feedback is waiting'
+
   begin "has-work: one job it can't check doesn't hide the others"
   fresh
   job 12 ready pr=34
@@ -888,6 +903,28 @@ lane_merge() {
   run 0 fx merge 12
   stage_is 12 ready
   called 'the approver flagged: dependencies (adds left-pad)'
+
+  begin "merge: your chat feedback goes to a build round before anything merges"
+  merging
+  lines 12/feedback.md '### From the chat' '' 'Keep the old flag as an alias.'
+  run 0 fx merge 12
+  stage_is 12 build
+  not_called 'pr merge'
+  file_is 12/round 2
+  file_is 12/tries 1
+  file_has 12/round-2/feedback.md 'Keep the old flag as an alias.'
+  absent 12/feedback.md
+  exists 12/round-1/decision.md
+
+  begin "merge: your /factory comment on the PR goes to a build round"
+  merging auto_merge=off
+  comments 34 <<< $'2001 mallory true\n2002 owner true'
+  fake 'api repos/{owner}/{repo}/issues/comments/2002' <<< '/factory log the retry count'
+  run 0 fx merge 12
+  stage_is 12 build
+  not_called 'pr ready'
+  file_has 12/round-2/feedback.md 'log the retry count'
+  file_is 12/feedback-seen 2002
 
 }
 
