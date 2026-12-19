@@ -22,5 +22,5 @@ Planned additions, ranked by value to headless and cloud runs. Each new agent fo
 
 ## Done
 
-- **`implementer`** (2026-12-17, [factory](plans/factory.md) F2). It builds in the worktree it runs in, since Orca gives each worker its own, and it leaves review to `code-reviewer` and `security-reviewer`, which run in a fresh context.
-- **Project-level hooks** (2026-12-17, [orca.md](plans/orca.md) Phase 1). The guard hook ships in `templates/project/.claude/`.
+- **`implementer`** (2026-12-17, [factory](plans/factory.md) F2). It builds in the worktree its brief names, one per ticket, and it leaves review to `code-reviewer` and `security-reviewer`, which run in a fresh context.
+- **Project-level hooks** (2026-12-17, [archived Orca plan](archive/orca.md) Phase 1). The guard hook ships in `templates/project/.claude/`.

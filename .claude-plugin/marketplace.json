@@ -14,7 +14,7 @@
     {
       "name": "factory",
       "source": "./plugins/factory",
-      "description": "Turns GitHub issues labeled factory into reviewed pull requests, built by Orca workers, with auto-merge for low-risk jobs a repo opts in to. Opt-in, one repo at a time; installs ai-hub.",
+      "description": "Turns GitHub issues labeled factory into reviewed pull requests, built by the implementer subagent in its own worktree, with auto-merge for low-risk jobs a repo opts in to. Opt-in, one repo at a time; installs ai-hub.",
       "category": "engineering"
     },
     {

@@ -1,15 +1,15 @@
 ---
 name: delegation-discipline
-description: Bradfordly's rules for coordinating Orca workers (coordinators delegate code changes, escalate only five kinds of decision, cap workers at 2 and retries at 2). Use when handing work to workers, deciding whether to ask the owner, or retrying a failing check.
+description: Bradfordly's rules for coordinating workers (coordinators delegate code changes, escalate only five kinds of decision, cap workers at 2 and retries at 2). Use when handing work to workers, deciding whether to ask the owner, or retrying a failing check.
 ---
 
 # Delegation discipline
 
-A **coordinator** is any session that hands work to Orca workers: the factory, or a repo chat splitting a feature into tickets. A **worker** is the agent doing one ticket in its own worktree. The coordinator's job is the brief, supervision, and judgment calls; the worker's job is the code.
+A **coordinator** is any session that hands work to workers: the factory, or a repo chat splitting a feature into tickets. A **worker** is the subagent doing one ticket in its own worktree, such as `ai-hub:implementer`. The coordinator's job is the brief, supervision, and judgment calls; the worker's job is the code.
 
 ## Coordinators delegate
 
-- **Code changes go through workers.** Each ticket gets one fresh top-level worktree and one worker, started with the `orchestration` skill. The coordinator's own checkout stays as it found it.
+- **Code changes go through workers.** Each ticket gets one fresh worktree (`git worktree add`) and one worker, a subagent whose brief names that worktree. The coordinator's own checkout stays as it found it.
 - **The brief carries everything the worker needs**: the ticket or spec, its acceptance criteria, and the standards to follow (the project's `AGENTS.md` first). A worker that has to ask what "done" means got a thin brief.
 - **Workers report short**: one status line, the PR link, and anything blocked. Details live in the PR and its files, so the coordinator's context lasts the whole run.
 - **Findings go back to the worker that wrote the code.** The coordinator routes review findings and failing checks; it doesn't fix them itself.
