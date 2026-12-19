@@ -6,8 +6,8 @@
 #   - pushes to the default branch, gh pr merge, cdk deploy/destroy,
 #     terraform apply/destroy, and AWS delete, terminate, or remove calls.
 #
-# Everything is deny, not ask: under full-access permission modes (Orca's chat
-# default) a hook's "ask" runs the command without prompting. Each reason names
+# Everything is deny, not ask: under full-access permission modes a hook's
+# "ask" runs the command without prompting. Each reason names
 # what to do instead, so the agent can route the work.
 #
 # Reads the hook JSON on stdin and prints a permissionDecision, or nothing to

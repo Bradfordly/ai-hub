@@ -12,6 +12,7 @@ Bradfordly's single source of truth for agent profiles, skills, and rules. Peopl
 - `scripts/`: `bootstrap.sh` (install), `new-project.sh` (scaffold a consumer), `validate.sh` (run before every commit).
 - `docs/adr/`: decisions about the hub itself, in the lean format from the `domain-modeling` skill.
 - `docs/roadmap.md`: planned agents and enhancements.
+- `docs/archive/`: retired plans, kept for history.
 
 ## Conventions
 

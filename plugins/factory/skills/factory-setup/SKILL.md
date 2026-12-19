@@ -1,6 +1,6 @@
 ---
 name: factory-setup
-description: Installs the factory in this repo (settings, checks, labels, precheck script), opens the setup PR, and prints the Orca automation command.
+description: Installs the factory in this repo (settings, checks, labels) and opens the setup PR.
 disable-model-invocation: true
 ---
 
@@ -30,20 +30,8 @@ Installs the factory in the repo this chat runs in. Run it once per repo, and ag
 
 5. **Create the labels.** Run `gh label create <name> --color <hex> --description <text> --force` for `factory` (the queue) and for `factory:in-progress`, `factory:needs-info`, `factory:needs-design`, `factory:needs-human` and `factory:ready`. *Done when* `gh label list --search factory` shows all six.
 
-6. **Install the precheck's copy of the spine.** Copy it to `~/.factory/bin/factory`. The automation's precheck runs that copy, and each factory run refreshes it. *Done when* `bash ~/.factory/bin/factory has-work <main checkout>` exits 0 or 1.
-
-7. **Open the setup PR.** Branch from `origin/<base>`, commit `.factory/config`, `.factory/checks.sh` and `.gitignore`, push, and open a PR. Pass the message and body as files. Then switch the main checkout back to the branch it was on. The factory reads these files from the main checkout, and the gate stops any job's branch from changing them, so they belong on `base`. *Done when* the PR is open.
-
-8. **Print the automation command,** with absolute paths, because the precheck may run where `~` doesn't expand:
-
-   ```bash
-   orca automations create --name "Factory: <repo>" --provider claude \
-     --workspace path:<main checkout> --reuse-session \
-     --trigger "0 8-18 * * 1-5" --timezone <user's time zone> \
-     --precheck "bash <home>/.factory/bin/factory has-work <main checkout>" \
-     --prompt "/factory:factory run"
-   ```
+6. **Open the setup PR.** Branch from `origin/<base>`, commit `.factory/config`, `.factory/checks.sh` and `.gitignore`, push, and open a PR. Pass the message and body as files. Then switch the main checkout back to the branch it was on. The factory reads these files from the main checkout, and the gate stops any job's branch from changing them, so they belong on `base`. *Done when* the PR is open.
 
 ## Report
 
-Give the settings you wrote, how long the checks took, the setup PR link, and the automation command. End with the next steps: merge the PR and pull `base` in the main checkout, label an issue `factory`, and run `/factory:factory run`.
+Give the settings you wrote, how long the checks took, and the setup PR link. End with the next steps: merge the PR and pull `base` in the main checkout, label an issue `factory`, and run `/factory run`.

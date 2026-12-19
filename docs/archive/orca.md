@@ -1,5 +1,7 @@
 # Plan: ai-hub in Orca
 
+> **Archived 2026-12-19.** Orca is no longer used. The factory now builds with Claude Code subagents in git worktrees; see [ADR 0006](../adr/0006-factory-builds-with-subagents-not-orca.md). Kept for the history of the guard hook and `delegation-discipline`, which this plan introduced.
+
 Run the hub's agents in Orca the way experienced Orca users do: coordinators delegate, every change is proven against its acceptance criteria, and guard hooks replace approval prompts. Work happens in a Claude chat in each repo. Orca bots are on hold until one adds clear value; see [When to add a bot](#when-to-add-a-bot).
 
 Settled in grilling sessions on 2026-12-15 and 2026-12-17. Each phase ships as its own PR. Work the phases in order, because the factory (Phase 3) depends on the rule from Phase 2.
@@ -11,7 +13,7 @@ Settled in grilling sessions on 2026-12-15 and 2026-12-17. Each phase ships as i
 | Where work happens | A Claude chat in each repo, in Orca. Plan there with `grilling`, and design there with `ai-hub:architect`. |
 | Bots | None for now. Reviewer, Architect, Operator and Factory Foreman were retired on 2026-12-17. WoWForever Helper is the owner's call. |
 | Work tracking | GitHub issues in each repo; ai-hub keeps `docs/roadmap.md`. |
-| Delivery | The factory plugin turns `factory`-labeled issues into PRs. It runs from the repo's chat, and an hourly Orca automation per repo (not a bot) runs it unattended. See [factory.md](factory.md). |
+| Delivery | The factory plugin turns `factory`-labeled issues into PRs. It runs from the repo's chat, and an hourly Orca automation per repo (not a bot) runs it unattended. See [factory.md](../plans/factory.md). |
 | Guard hook | User-level `~/.claude/settings.json` and `templates/project/.claude/settings.json`. **Deny**: force pushes, recursive deletes outside the workspace, pushes to a default branch, `gh pr merge`, `cdk deploy`, `terraform apply`, and AWS delete or terminate commands. Everything is deny because Orca's full-access chats run a hook's "ask" without prompting (verified 2026-12-17). |
 | Shared rule | New rule skill `delegation-discipline`. |
 | Limits | 2 workers at once per coordinator; 2 retries on the same failing check, then escalate. |
@@ -46,7 +48,7 @@ Recommendations 1 (coordinators delegate), 3 (narrow escalation) and 6 (review c
 
 ## Phase 3: The factory
 
-Recommendation 2 (design, approval, build, evidence, independent review), delivered by the factory plugin. Its phases F1 to F5 are in [factory.md](factory.md).
+Recommendation 2 (design, approval, build, evidence, independent review), delivered by the factory plugin. Its phases F1 to F5 are in [factory.md](../plans/factory.md).
 
 The `implementer` agent is built in factory.md F2:
 
