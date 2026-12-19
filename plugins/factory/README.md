@@ -10,18 +10,20 @@ It installs `ai-hub` too, for the `implementer`, `code-reviewer`, `security-revi
 
 ## Set up a repo
 
-Run `/factory:factory-setup` in the repo's chat. It writes `.factory/config` and `.factory/checks.sh`, creates the labels, opens a PR with those files, and prints the command that creates the repo's hourly automation. Auto-merge starts off; turn on `auto_merge=low` once three jobs have run clean.
+Run `/factory-setup` in the repo's chat. It writes `.factory/config` and `.factory/checks.sh`, creates the labels, opens a PR with those files, and prints the command that creates the repo's hourly automation. Auto-merge starts off; turn on `auto_merge=low` once three jobs have run clean.
 
 ## Use it
 
 | You | The factory |
 |---|---|
 | Label an issue `factory` | Picks it up on the next run. |
-| `/factory:factory run`, or `run 12` | Works every job that can move, or just #12. |
-| `/factory:factory status` | Lists every job and what it waits on. |
-| `/factory:factory feedback 12 <text>`, or a PR comment of yours starting `/factory` | Sends your feedback to the builder in a new round. |
-| `/factory:factory reject 12 <reason>` | Stops the job and closes its PR. |
+| `/factory run`, or `run 12` | Works every job that can move, or just #12. |
+| `/factory status` | Lists every job and what it waits on. |
+| `/factory feedback 12 <text>`, or a PR comment of yours starting `/factory` | Sends your feedback to the builder in a new round. |
+| `/factory reject 12 <reason>` | Stops the job and closes its PR. |
 | Merge a `factory:ready` PR | Marks the job done. |
+
+The short names work while no other command is called `factory` or `factory-setup`. If one is, use the full names, `/factory:factory` and `/factory:factory-setup`. The hourly automation always uses the full name.
 
 The issue's labels show each job's state: `factory:in-progress`, `factory:needs-info`, `factory:needs-design`, `factory:needs-human` and `factory:ready`.
 

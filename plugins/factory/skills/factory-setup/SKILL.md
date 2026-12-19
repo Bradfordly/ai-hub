@@ -46,4 +46,4 @@ Installs the factory in the repo this chat runs in. Run it once per repo, and ag
 
 ## Report
 
-Give the settings you wrote, how long the checks took, the setup PR link, and the automation command. End with the next steps: merge the PR and pull `base` in the main checkout, label an issue `factory`, and run `/factory:factory run`.
+Give the settings you wrote, how long the checks took, the setup PR link, and the automation command. End with the next steps: merge the PR and pull `base` in the main checkout, label an issue `factory`, and run `/factory run`.

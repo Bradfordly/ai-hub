@@ -24,7 +24,7 @@ The request is `$ARGUMENTS`; empty means `run`. Start every request by refreshin
 | `reject <n> [reason]` | Run `factory reject <n> <reason>`, then clean up as in the `done` row below. |
 | `status`, or a question | Run `factory summary` and answer from it and the job folders. |
 
-When the spine says the repo has no `.factory/config`, tell the user to run `/factory:factory-setup` and stop.
+When the spine says the repo has no `.factory/config`, tell the user to run `/factory-setup` and stop.
 
 ## Working a job
 

@@ -100,7 +100,7 @@ In each consumer repo, added by `factory-setup` and listed in `templates/project
 
 | Start | What happens |
 |---|---|
-| You, in the repo's chat | `/factory:factory run` drains the queue; `run 12` runs one issue. You can also give feedback, reject a job, or ask about jobs. |
+| You, in the repo's chat | `/factory run` drains the queue; `run 12` runs one issue. You can also give feedback, reject a job, or ask about jobs. |
 | The repo's Orca automation, weekdays hourly from 08:00 to 18:00 | Drains the queue and moves waiting jobs on. A job moves on when its CI finished, its PR was merged or closed, its ADR PR merged, its author replied, or you left a `/factory` comment. The precheck uses only `gh`, so an hour with no work starts no agent. |
 
 `factory-setup` prints the automation command for the repo:
