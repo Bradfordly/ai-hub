@@ -47,13 +47,13 @@ CI); 2 refused or failed, with the reason on stderr.
 
 A job is the folder .factory/jobs/<issue>/ in the main checkout. Agents write:
   intake.md      Decision: ACCEPT, NEEDS-INFO, NEEDS-DESIGN or REJECT
-                 Risk: low, medium or high
+                 Risk: low, medium or high, with nothing else on the line
                  Surfaces: none, or ui and/or security
   design-pr      the ADR pull request's number, for NEEDS-DESIGN
   spec.md        numbered acceptance criteria, one per line: "1. ..."
   build.md       what the builder did this round
   decision.md    Decision: APPROVE or ESCALATE
-                 Triggers: none, or what the change touches
+                 Triggers: none and nothing else, or what the change touches
   escalation.md  the question for the owner, to move to needs-human from build,
                  gate, review or merge
 The spine writes the rest: stage, issue.md (GitHub text, quoted), feedback.md (your
@@ -105,7 +105,7 @@ load() { # [checkout]: find the main checkout, even from a job worktree, and rea
   [[ $BASE =~ ^[A-Za-z0-9._/-]+$ ]] || die "base in .factory/config must be a branch name"
   case $CONCURRENCY in 1 | 2) ;; *) die "concurrency in .factory/config must be 1 or 2" ;; esac
   is_num "$MAX_ROUNDS" && [ "$MAX_ROUNDS" -ge 1 ] || die "max_rounds in .factory/config must be 1 or more"
-  case $AUTO_MERGE in off | low) ;; *) die "auto_merge in .factory/config must be off or low" ;; esac
+  case $AUTO_MERGE in off | low | medium) ;; *) die "auto_merge in .factory/config must be off, low or medium" ;; esac
   case $CI in required | none) ;; *) die "ci in .factory/config must be required or none" ;; esac
   case $MERGE_METHOD in squash | merge | rebase) ;; *) die "merge_method must be squash, merge or rebase" ;; esac
   is_num "$GATE_TIMEOUT" || die "gate_timeout in .factory/config must be a number of seconds"
@@ -160,17 +160,24 @@ field() {
   tr -d '\r*`' < "$1" | sed -n "s/^[[:space:]#>-]*$2:[[:space:]]*//p" | sed -n '1s/[[:space:]]*$//p'
 }
 word() { awk '{ w = tolower($1); gsub(/[^a-z-]/, "", w); print w }'; }
-risk() { field "$J/intake.md" Risk | word; }
+# exact: the whole value in lower case, without the whitespace or underscores around it. Use
+# it where a hedge after the first word ("none, but touches auth") must not read as the word.
+exact() { tr 'A-Z' 'a-z' | sed 's/^[[:space:]_]*//; s/[[:space:]_]*$//'; }
+risk() { field "$J/intake.md" Risk | exact; }
 surfaces() { field "$J/intake.md" Surfaces | tr 'A-Z,' 'a-z '; }
 want_decision() { # <file> <decision>
   [ -f "$J/$1" ] || die "write $1 for #$N first"
   local d
-  d=$(field "$J/$1" Decision | word)
+  d=$(field "$J/$1" Decision)
+  case $2 in
+    accept | approve) d=$(printf '%s' "$d" | exact) ;; # these lead to a merge, so no hedging
+    *) d=$(printf '%s' "$d" | word) ;;
+  esac
   [ "$d" = "$2" ] || die "$1 for #$N says Decision: ${d:-nothing}, not $2"
 }
 check_intake() { # Risk and Surfaces are well formed
   local w
-  case $(risk) in low | medium | high) ;; *) die "intake.md for #$N needs Risk: low, medium or high" ;; esac
+  case $(risk) in low | medium | high) ;; *) die "intake.md for #$N needs Risk: exactly one of low, medium or high, not '$(risk)'" ;; esac
   [ -n "$(surfaces)" ] || die "intake.md for #$N needs Surfaces: none, ui or security"
   for w in $(surfaces); do
     case $w in none | ui | security) ;; *) die "intake.md for #$N has an unknown surface: $w" ;; esac
@@ -680,7 +687,7 @@ cmd_merge() {
   [ $# -eq 1 ] || die "usage: factory merge <job>"
   job "$1"
   [ "$(stage)" = merge ] || die "#$N is in $(stage), not merge"
-  local pr info state head mergeable why="" s t err
+  local pr info state head mergeable why="" s t rated err
   pr=$(get pr)
   info=$(gh pr view "$pr" --json state,headRefOid,mergeable --jq '"\(.state) \(.headRefOid) \(.mergeable)"') ||
     die "could not read PR #$pr"
@@ -699,17 +706,18 @@ cmd_merge() {
     return 0
   fi
 
-  # Conditions 1 to 3: the repo opted in, the job is low risk, and the approver saw no trigger.
-  s=$(surfaces) t=$(field "$J/decision.md" Triggers)
-  if [ "$AUTO_MERGE" != low ]; then
+  # Conditions 1 to 3: the repo opted in, the job is within the risk it opted in to, and the
+  # approver saw no trigger. auto_merge=medium adds medium risk and the ui surface to low.
+  s=$(surfaces) t=$(field "$J/decision.md" Triggers) rated=$(risk)
+  if [ "$AUTO_MERGE" = off ]; then
     why="the repo has not opted in to auto-merge (auto_merge=$AUTO_MERGE in .factory/config)"
-  elif [ "$(risk)" != low ]; then
-    why="intake rated the risk $(risk)"
-  elif has_word "$s" ui; then
+  elif [ "$rated" != low ] && [ "$AUTO_MERGE $rated" != "medium medium" ]; then
+    why="intake rated the risk ${rated:-missing}"
+  elif [ "$AUTO_MERGE" = low ] && has_word "$s" ui; then
     why="intake flagged a ui surface"
   elif has_word "$s" security; then
     why="intake flagged a security surface"
-  elif [ "$(printf '%s' "$t" | word)" != none ]; then
+  elif [ "$(printf '%s' "$t" | exact)" != none ]; then
     why="the approver flagged: ${t:-no Triggers line in decision.md}"
   fi
   [ -z "$why" ] || { to_ready "$why"; return 0; }

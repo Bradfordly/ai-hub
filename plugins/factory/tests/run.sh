@@ -448,6 +448,33 @@ lane_refusals() {
   run 2 fx advance 12 spec
   has 'Risk'
 
+  for rated in 'medium, high' 'low or high'; do
+    begin "advance refuses intake -> spec with a hedged Risk: $rated"
+    fresh
+    job 12 intake
+    accepted 12 "$rated"
+    run 2 fx advance 12 spec
+    has 'needs Risk: exactly one of low, medium or high'
+    stage_is 12 intake
+  done
+
+  begin "advance refuses intake -> spec on a hedged ACCEPT"
+  fresh
+  job 12 intake
+  lines 12/intake.md 'Decision: ACCEPT or NEEDS-DESIGN' 'Risk: low' 'Surfaces: none'
+  run 2 fx advance 12 spec
+  has 'accept or needs-design, not accept'
+  stage_is 12 intake
+
+  begin "advance refuses decide -> merge on a hedged APPROVE"
+  fresh
+  job 12 decide pr=34 round=1 "round-1/result-gate=pass $sha12" "round-1/result-code=pass $sha12"
+  accepted 12
+  lines 12/decision.md 'Decision: APPROVE, if the owner agrees' 'Triggers: none'
+  run 2 fx advance 12 merge
+  has 'approve, if the owner agrees, not approve'
+  stage_is 12 decide
+
   begin "advance refuses needs-info -> intake when only others commented"
   fresh
   job 12 needs-info asked=1001
@@ -903,6 +930,107 @@ lane_merge() {
   run 0 fx merge 12
   stage_is 12 ready
   called 'the approver flagged: dependencies (adds left-pad)'
+
+  begin "merge: auto_merge takes off, low or medium"
+  fresh auto_merge=medium
+  run 0 fx summary
+  fresh auto_merge=high
+  run 2 fx summary
+  has 'must be off, low or medium'
+
+  for intake in 'low none' 'medium none' 'medium ui'; do
+    begin "merge: auto_merge=medium merges risk and surface: $intake"
+    merging auto_merge=medium
+    accepted 12 "${intake% *}" "${intake#* }"
+    run 0 fx merge 12
+    stage_is 12 done
+    called "$MERGE34"
+  done
+
+  for intake in 'high none' 'unrated none' 'low security' 'medium ui, security'; do
+    begin "merge: auto_merge=medium hands you risk and surface: $intake"
+    merging auto_merge=medium
+    accepted 12 "${intake%% *}" "${intake#* }"
+    lines 12/round-1/result-security "pass $sha12"
+    run 0 fx merge 12
+    stage_is 12 ready
+    not_called 'pr merge'
+    case $intake in
+      *security) called 'intake flagged a security surface' ;;
+      *) called "intake rated the risk ${intake%% *}" ;;
+    esac
+  done
+
+  begin "merge: auto_merge=medium hands you an approver trigger"
+  merging auto_merge=medium
+  accepted 12 medium
+  lines 12/decision.md 'Decision: APPROVE' 'Triggers: dependencies (adds left-pad)'
+  run 0 fx merge 12
+  stage_is 12 ready
+  called 'the approver flagged: dependencies (adds left-pad)'
+  not_called 'pr merge'
+
+  begin "merge: auto_merge=medium hands you a decision with no Triggers line"
+  merging auto_merge=medium
+  lines 12/decision.md 'Decision: APPROVE'
+  run 0 fx merge 12
+  stage_is 12 ready
+  called 'the approver flagged: no Triggers line'
+  not_called 'pr merge'
+
+  begin "merge: auto_merge=medium sends a missing risk to you"
+  merging auto_merge=medium
+  lines 12/intake.md 'Decision: ACCEPT' 'Surfaces: none'
+  run 0 fx merge 12
+  stage_is 12 ready
+  called 'intake rated the risk missing'
+  not_called 'pr merge'
+
+  begin "merge: auto_merge=medium still gates a head that moved after review"
+  merging auto_merge=medium
+  accepted 12 medium
+  fake "$STATE34" <<< "OPEN $other MERGEABLE"
+  run 0 fx merge 12
+  stage_is 12 gate
+  not_called 'pr merge'
+
+  for auto in low medium; do
+    for triggers in 'none, but touches auth' 'none (touches deploy config)' 'None; also migrations'; do
+      begin "merge: auto_merge=$auto hands you a hedged Triggers: $triggers"
+      merging auto_merge="$auto"
+      lines 12/decision.md 'Decision: APPROVE' "Triggers: $triggers"
+      run 0 fx merge 12
+      stage_is 12 ready
+      called "the approver flagged: $triggers"
+      not_called 'pr merge'
+    done
+  done
+
+  for value in ' NONE  ' '**none**' '`None`' '_none_'; do
+    begin "merge: reads Triggers:$value as none"
+    merging
+    lines 12/decision.md 'Decision: APPROVE' "**Triggers:** $value"
+    run 0 fx merge 12
+    stage_is 12 done
+  done
+
+  for auto in low medium; do
+    for rated in 'medium, high' 'low or high'; do
+      begin "merge: auto_merge=$auto hands you a hedged Risk: $rated"
+      merging auto_merge="$auto"
+      accepted 12 "$rated"
+      run 0 fx merge 12
+      stage_is 12 ready
+      called "intake rated the risk $rated"
+      not_called 'pr merge'
+    done
+  done
+
+  begin "merge: reads Risk with emphasis and capitals"
+  merging
+  lines 12/intake.md 'Decision: ACCEPT' '**Risk:** _Low_ ' 'Surfaces: none'
+  run 0 fx merge 12
+  stage_is 12 done
 
   begin "merge: your chat feedback goes to a build round before anything merges"
   merging

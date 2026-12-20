@@ -17,7 +17,7 @@ Installs the factory in the repo this chat runs in. Run it once per repo, and ag
    | Key | Recommend |
    |---|---|
    | `base` | The repo's default branch. |
-   | `auto_merge` | `off`. Turn on `low` only after three jobs ran clean: no stuck stages, and no reviews the user disagreed with. |
+   | `auto_merge` | `off`. Turn on `low` or `medium` only after three jobs ran clean: no stuck stages, and no reviews the user disagreed with. `low` merges low-risk jobs with no `ui` or `security` surface; `medium` adds medium-risk jobs and `ui` surfaces. High risk, `security` surfaces and approver triggers always wait for the user. |
    | `ci` | `required` when the repo has CI (`.github/workflows/`, or checks on recent PRs), otherwise `none`. |
    | `merge_method` | `squash`, or the method the repo allows. |
    | `intake_model` | Leave it out to triage on Opus. `fable` triages on Fable. |
