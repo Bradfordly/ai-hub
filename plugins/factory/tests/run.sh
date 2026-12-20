@@ -904,6 +904,69 @@ lane_merge() {
   stage_is 12 ready
   called 'the approver flagged: dependencies (adds left-pad)'
 
+  begin "merge: auto_merge takes off, low or medium"
+  fresh auto_merge=medium
+  run 0 fx summary
+  fresh auto_merge=high
+  run 2 fx summary
+  has 'must be off, low or medium'
+
+  for intake in 'low none' 'medium none' 'medium ui'; do
+    begin "merge: auto_merge=medium merges risk and surface: $intake"
+    merging auto_merge=medium
+    accepted 12 "${intake% *}" "${intake#* }"
+    run 0 fx merge 12
+    stage_is 12 done
+    called "$MERGE34"
+  done
+
+  for intake in 'high none' 'unrated none' 'low security' 'medium ui, security'; do
+    begin "merge: auto_merge=medium hands you risk and surface: $intake"
+    merging auto_merge=medium
+    accepted 12 "${intake%% *}" "${intake#* }"
+    lines 12/round-1/result-security "pass $sha12"
+    run 0 fx merge 12
+    stage_is 12 ready
+    not_called 'pr merge'
+    case $intake in
+      *security) called 'intake flagged a security surface' ;;
+      *) called "intake rated the risk ${intake%% *}" ;;
+    esac
+  done
+
+  begin "merge: auto_merge=medium hands you an approver trigger"
+  merging auto_merge=medium
+  accepted 12 medium
+  lines 12/decision.md 'Decision: APPROVE' 'Triggers: dependencies (adds left-pad)'
+  run 0 fx merge 12
+  stage_is 12 ready
+  called 'the approver flagged: dependencies (adds left-pad)'
+  not_called 'pr merge'
+
+  begin "merge: auto_merge=medium hands you a decision with no Triggers line"
+  merging auto_merge=medium
+  lines 12/decision.md 'Decision: APPROVE'
+  run 0 fx merge 12
+  stage_is 12 ready
+  called 'the approver flagged: no Triggers line'
+  not_called 'pr merge'
+
+  begin "merge: auto_merge=medium sends a missing risk to you"
+  merging auto_merge=medium
+  lines 12/intake.md 'Decision: ACCEPT' 'Surfaces: none'
+  run 0 fx merge 12
+  stage_is 12 ready
+  called 'intake rated the risk missing'
+  not_called 'pr merge'
+
+  begin "merge: auto_merge=medium still gates a head that moved after review"
+  merging auto_merge=medium
+  accepted 12 medium
+  fake "$STATE34" <<< "OPEN $other MERGEABLE"
+  run 0 fx merge 12
+  stage_is 12 gate
+  not_called 'pr merge'
+
   begin "merge: your chat feedback goes to a build round before anything merges"
   merging
   lines 12/feedback.md '### From the chat' '' 'Keep the old flag as an alias.'

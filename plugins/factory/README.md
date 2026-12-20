@@ -10,7 +10,7 @@ It installs `ai-hub` too, for the `implementer`, `code-reviewer`, `security-revi
 
 ## Set up a repo
 
-Run `/factory-setup` in the repo's chat. It writes `.factory/config` and `.factory/checks.sh`, creates the labels, and opens a PR with those files. Auto-merge starts off; turn on `auto_merge=low` once three jobs have run clean.
+Run `/factory-setup` in the repo's chat. It writes `.factory/config` and `.factory/checks.sh`, creates the labels, and opens a PR with those files. Auto-merge starts off; turn it on once three jobs have run clean. `auto_merge=low` merges low-risk jobs with no `ui` or `security` surface. `auto_merge=medium` also merges medium-risk jobs and `ui` changes. With either, high-risk jobs, `security` surfaces and anything the approver flags wait for you.
 
 ## Use it
 

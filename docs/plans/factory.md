@@ -15,7 +15,7 @@ Settled on 2026-12-17. It began as Phase 3 of the [archived Orca plan](../archiv
 | Runner | The repo's Claude chat, running the `factory` skill as the coordinator when you start it. See [How the factory starts](#how-the-factory-starts). |
 | Queue | GitHub issues labeled `factory`, in repos where `factory-setup` has run. The label is the trust boundary, because adding one needs triage access. |
 | Records | Intake's decision and the spec go on the **issue** as comments. Acceptance evidence goes in the **PR** body. Gate output and reviews stay in local files under `.factory/jobs/`. Nothing is ever posted as a PR approval. |
-| Merging | Low-risk jobs that meet every [auto-merge condition](#auto-merge) merge automatically. Every other job ends READY for you to merge. Merging is the approval. |
+| Merging | Jobs within the risk the repo opted in to that meet every [auto-merge condition](#auto-merge) merge automatically. Every other job ends READY for you to merge. Merging is the approval. |
 | Findings | Every finding blocks, nits included. After 3 build rounds the job goes to `needs-human`. |
 | Spine | One bash script, `factory`, using `gh` and its `--jq`. Job state is plain-text files. No Python, Node or jq. It is the only thing that changes a job's stage, and it refuses illegal moves. |
 | Builder | The `implementer` subagent, one per job, in the job's own git worktree on its branch. The coordinator continues the same subagent across rounds while its session lasts. |
@@ -54,8 +54,10 @@ Settled on 2026-12-17. It began as Phase 3 of the [archived Orca plan](../archiv
 
 `factory merge` merges on its own only when every condition holds:
 
-1. **The repo opted in.** `.factory/config` sets `auto_merge=low`. `factory-setup` asks you per repo.
-2. **The job is low risk.** Intake rated it `low`, with no `ui` or `security` surface.
+1. **The repo opted in.** `.factory/config` sets `auto_merge=low` or `auto_merge=medium`; the default is `off`. `factory-setup` asks you per repo.
+2. **The job is within the risk the repo opted in to.** High risk and `security` surfaces always go to you.
+   - `low`: intake rated it `low`, with no `ui` or `security` surface.
+   - `medium`: intake rated it `low` or `medium`, with no `security` surface. A `ui` surface is fine.
 3. **The approver said APPROVE.** It also confirmed that the change touches none of these:
    - auth or permissions, money, or data migrations;
    - deploy, CI or infrastructure config;
@@ -166,7 +168,7 @@ Each phase ships as its own PR.
 ### F4: Trial
 
 1. Run three real issues end to end at concurrency 1, reading every PR.
-2. Turn on `auto_merge=low` for that repo only after those three ran clean: no stuck stages and no reviews you disagreed with.
+2. Turn on `auto_merge=low` or `auto_merge=medium` for that repo only after those three ran clean: no stuck stages and no reviews you disagreed with.
 
 **Done when** the three jobs are merged or correctly escalated, and the auto-merge decision is recorded in the repo's `.factory/config`.
 

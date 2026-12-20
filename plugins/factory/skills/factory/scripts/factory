@@ -105,7 +105,7 @@ load() { # [checkout]: find the main checkout, even from a job worktree, and rea
   [[ $BASE =~ ^[A-Za-z0-9._/-]+$ ]] || die "base in .factory/config must be a branch name"
   case $CONCURRENCY in 1 | 2) ;; *) die "concurrency in .factory/config must be 1 or 2" ;; esac
   is_num "$MAX_ROUNDS" && [ "$MAX_ROUNDS" -ge 1 ] || die "max_rounds in .factory/config must be 1 or more"
-  case $AUTO_MERGE in off | low) ;; *) die "auto_merge in .factory/config must be off or low" ;; esac
+  case $AUTO_MERGE in off | low | medium) ;; *) die "auto_merge in .factory/config must be off, low or medium" ;; esac
   case $CI in required | none) ;; *) die "ci in .factory/config must be required or none" ;; esac
   case $MERGE_METHOD in squash | merge | rebase) ;; *) die "merge_method must be squash, merge or rebase" ;; esac
   is_num "$GATE_TIMEOUT" || die "gate_timeout in .factory/config must be a number of seconds"
@@ -680,7 +680,7 @@ cmd_merge() {
   [ $# -eq 1 ] || die "usage: factory merge <job>"
   job "$1"
   [ "$(stage)" = merge ] || die "#$N is in $(stage), not merge"
-  local pr info state head mergeable why="" s t err
+  local pr info state head mergeable why="" s t rated err
   pr=$(get pr)
   info=$(gh pr view "$pr" --json state,headRefOid,mergeable --jq '"\(.state) \(.headRefOid) \(.mergeable)"') ||
     die "could not read PR #$pr"
@@ -699,13 +699,14 @@ cmd_merge() {
     return 0
   fi
 
-  # Conditions 1 to 3: the repo opted in, the job is low risk, and the approver saw no trigger.
-  s=$(surfaces) t=$(field "$J/decision.md" Triggers)
-  if [ "$AUTO_MERGE" != low ]; then
+  # Conditions 1 to 3: the repo opted in, the job is within the risk it opted in to, and the
+  # approver saw no trigger. auto_merge=medium adds medium risk and the ui surface to low.
+  s=$(surfaces) t=$(field "$J/decision.md" Triggers) rated=$(risk)
+  if [ "$AUTO_MERGE" = off ]; then
     why="the repo has not opted in to auto-merge (auto_merge=$AUTO_MERGE in .factory/config)"
-  elif [ "$(risk)" != low ]; then
-    why="intake rated the risk $(risk)"
-  elif has_word "$s" ui; then
+  elif [ "$rated" != low ] && [ "$AUTO_MERGE $rated" != "medium medium" ]; then
+    why="intake rated the risk ${rated:-missing}"
+  elif [ "$AUTO_MERGE" = low ] && has_word "$s" ui; then
     why="intake flagged a ui surface"
   elif has_word "$s" security; then
     why="intake flagged a security surface"
