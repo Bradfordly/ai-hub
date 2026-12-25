@@ -27,6 +27,12 @@ The short names work while no other command is called `factory` or `factory-setu
 
 The issue's labels show each job's state: `factory:in-progress`, `factory:needs-info`, `factory:needs-design`, `factory:needs-human` and `factory:ready`.
 
+## What it records
+
+`.factory/jobs/ledger.tsv` gets a row for every stage move, gate, review, finding and piece of feedback, with the plugin versions and the model behind it. A review finding counts as unproven until you, a commit or a later review settles it, because a builder also acts on findings that are wrong. Tell the chat when a finding was right or wrong, or when a merged job had to be corrected, and it records that too. `factory findings <n>` lists a job's findings. The reasons are in [ADR 0007](../../docs/adr/0007-the-factory-learns-from-outcomes.md).
+
+The ledger is gitignored, like the rest of `.factory/jobs/`, so it stays on the machine that ran the job.
+
 ## What's inside
 
 | Path | Is |
