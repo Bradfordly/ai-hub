@@ -2,26 +2,15 @@
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "ai-hub",
   "owner": { "name": "Bradfordly", "url": "https://github.com/Bradfordly" },
-  "description": "Bradfordly's personal hub of agents, skills, and rules.",
+  "description": "Bradfordly's home for Claude Code plugins.",
   "allowCrossMarketplaceDependenciesOn": ["claude-plugins-official"],
   "plugins": [
     {
-      "name": "ai-hub",
-      "source": "./",
-      "description": "Agents (architect, code-reviewer, docs-writer, implementer, security-reviewer) and rule skills, built on mattpocock-skills.",
-      "category": "engineering"
-    },
-    {
       "name": "factory",
       "source": "./plugins/factory",
-      "description": "Turns GitHub issues labeled factory into reviewed pull requests, built by the implementer subagent in its own worktree, with auto-merge for the low- or medium-risk jobs a repo opts in to. Opt-in, one repo at a time; installs ai-hub.",
+      "description": "A software factory: agents (architect, implementer, code-reviewer, security-reviewer, docs-writer), engineering rules, and a pipeline that turns GitHub issues labeled factory into reviewed pull requests, one opted-in repo at a time.",
       "category": "engineering"
-    },
-    {
-      "name": "wow-forever",
-      "source": "./plugins/wow-forever",
-      "description": "WoW: Forever strategy agents (theorycrafter, route-planner, macro-smith, sim-smith, ah-analyst, data-fetcher), skills, and player-doc templates. Opt-in; separate from the engineering hub.",
-      "category": "gaming"
     }
-  ]
+  ],
+  "renames": { "ai-hub": "factory" }
 }

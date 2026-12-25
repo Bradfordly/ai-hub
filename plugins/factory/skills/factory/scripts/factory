@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# factory: the spine of the ai-hub factory plugin (MIT).
+# factory: the spine of the factory plugin (MIT).
 #
 # Moves GitHub issues labeled `factory` through intake, spec, build, gate, review,
 # decide and merge. It is the only thing that changes a job's stage, and it refuses
@@ -8,7 +8,7 @@
 set -uo pipefail
 
 PLUGIN=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd) # the factory plugin's root
-VERSIONS="" HUB=""                                            # set by versions
+VERSIONS=""                                                   # set by versions
 
 # The legal moves. `factory advance <job> <to>` makes each one after checking the files
 # that justify it. Only `factory merge` moves a job out of merge (to MERGE_MOVES), and
@@ -67,6 +67,8 @@ A job is the folder .factory/jobs/<issue>/ in the main checkout. Agents write:
                  Risk: low, medium or high, with nothing else on the line
                  Surfaces: none, or ui and/or security
   design-pr      the ADR pull request's number, for NEEDS-DESIGN
+  design.md      or the architect's decision, when it needs no ADR
+  design-question.md  or its question for the author, for intake to run again with
   spec.md        numbered acceptance criteria, one per line: "1. ..."
   build.md       what the builder did this round
   decision.md    Decision: APPROVE or ESCALATE
@@ -75,7 +77,8 @@ A job is the folder .factory/jobs/<issue>/ in the main checkout. Agents write:
                  gate, review or merge
 The spine writes the rest: stage, issue.md (GitHub text, quoted), feedback.md (your
 feedback, waiting for the next build round), log, and round-<n>/ with that round's
-feedback.md, checks.md and review-<lens>.md.
+feedback.md, checks.md and review-<lens>.md. When code-reviewer writes "Security review
+needed: ...", it adds security-asked, and the job needs the security lens from then on.
 
 .factory/jobs/ledger.tsv is the record of what happened to every job, one row per event,
 only ever appended to. Its columns: time, job, round, event (create, move, gate, review,
@@ -210,36 +213,28 @@ check_intake() { # Risk and Surfaces are well formed
 
 # --- the ledger --------------------------------------------------------------------------
 
-versions() { # sets VERSIONS, and HUB to the ai-hub plugin's root
+versions() { # sets VERSIONS: this plugin, the upstream skills its agents preload, and Claude Code
   [ -z "$VERSIONS" ] || return 0
-  local factory hub claude=${AI_AGENT:-} market
+  local factory skills="" claude=${AI_AGENT:-} cache
   if [ -d "$PLUGIN/../../.claude-plugin" ]; then # a checkout of the hub
-    HUB=$PLUGIN/../..
     factory=$(git -C "$PLUGIN" describe --always --dirty --abbrev=12 --exclude='*' 2> /dev/null)
-    hub=$factory
   else # an install: <plugins>/cache/<marketplace>/factory/<version>
-    factory=${PLUGIN##*/} market=${PLUGIN%/*/*}
-    HUB=$(awk -v k="\"ai-hub@${market##*/}\"" '
-      index($0, k) { f = 1 }
-      f && sub(/.*"installPath": *"/, "") { sub(/".*/, ""); print; exit }
-    ' "${market%/*/*}/installed_plugins.json" 2> /dev/null | tr -s '\\' '/')
-    hub=${HUB##*/}
+    factory=${PLUGIN##*/} cache=${PLUGIN%/*/*/*}
+    skills=$(awk '
+      /"mattpocock-skills@/ { f = 1 }
+      f && sub(/.*"version": *"/, "") { sub(/".*/, ""); print; exit }
+    ' "${cache%/*}/installed_plugins.json" 2> /dev/null)
   fi
   if [[ $claude =~ ^claude-code_([0-9]+)-([0-9]+)-([0-9]+) ]]; then
     claude=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}
   else
     claude=unknown
   fi
-  VERSIONS="factory=${factory:-unknown} ai-hub=${hub:-unknown} claude=$claude"
+  VERSIONS="factory=${factory:-unknown} mattpocock-skills=${skills:-unknown} claude=$claude"
 }
 model_of() { # <agent>: the model it is set to run on
-  local f
   if [ "$1" = factory-intake ] && [ -n "$INTAKE_MODEL" ]; then printf '%s' "$INTAKE_MODEL"; return 0; fi
-  versions
-  for f in "$PLUGIN/agents/$1.md" "$HUB/agents/$1.md"; do
-    [ -f "$f" ] && tr -d '\r' < "$f" | sed -n 's/^model:[[:space:]]*//p' | sed -n 1p && return 0
-  done
-  return 0
+  [ ! -f "$PLUGIN/agents/$1.md" ] || tr -d '\r' < "$PLUGIN/agents/$1.md" | sed -n 's/^model:[[:space:]]*//p' | sed -n 1p
 }
 record() { # <event> <subject> <result> <source> <head> <model> <note>: append a row; - for nothing
   local f=$JOBS/ledger.tsv note
@@ -290,7 +285,8 @@ result() {                                                    # <gate|lens>: set
   return 0
 }
 lens_agent() { case $1 in code) echo code-reviewer ;; security) echo security-reviewer ;; esac; }
-required_lenses() { if has_word "$(surfaces)" security; then echo "code security"; else echo code; fi; }
+security_asked() { [ -s "$J/security-asked" ]; } # code-reviewer asked for the security lens
+required_lenses() { if has_word "$(surfaces)" security || security_asked; then echo "code security"; else echo code; fi; }
 
 lenses_pass() { # the gate and every required lens passed on one head; sets GATE_SHA or WHY
   local l r=${R##*-}
@@ -588,9 +584,19 @@ cmd_advance() {
   fi
   case "$from>$to" in
     'intake>spec')
-      want_decision intake.md accept
-      check_intake
-      post issue "$N" "accepted" "$J/intake.md" > /dev/null || die "could not comment on #$N" ;;
+      if [ -s "$J/design.md" ]; then # the architect settled it, and the decision needs no ADR
+        want_decision intake.md needs-design
+        [ ! -f "$J/design-pr" ] || die "#$N has both design.md and design-pr: keep design-pr if there is an ADR, else design.md"
+        check_intake
+        { cat "$J/intake.md"; section "The design, settled without an ADR" "$J/design.md"; } > "$J/.accepted.md"
+        post issue "$N" "accepted, with its design settled" "$J/.accepted.md" > /dev/null || die "could not comment on #$N"
+        rm -f "$J/.accepted.md"
+        note="risk: $(risk); surfaces: $(surfaces); design settled without an ADR"
+      else
+        want_decision intake.md accept
+        check_intake
+        post issue "$N" "accepted" "$J/intake.md" > /dev/null || die "could not comment on #$N"
+      fi ;;
     'intake>needs-info')
       want_decision intake.md needs-info
       id=$(post issue "$N" "needs more information" "$J/intake.md") || die "could not comment on #$N"
@@ -602,7 +608,7 @@ cmd_advance() {
     'intake>design')
       want_decision intake.md needs-design
       check_intake
-      is_num "$(get design-pr)" || die "write the ADR pull request's number to $J/design-pr first"
+      is_num "$(get design-pr)" || die "write the ADR pull request's number to $J/design-pr first, or with no ADR, write design.md and advance to spec"
       post issue "$N" "needs a design decision in PR #$(get design-pr)" "$J/intake.md" > /dev/null ||
         die "could not comment on #$N" ;;
     'intake>rejected')
@@ -746,6 +752,10 @@ findings_in() { # <report>: one "<severity> <text>" line per finding, in either 
   plain "$1" |
     sed -nE 's/^([-+]|[0-9]+[.)])?[[:space:]]*\[(blocker|should-fix|nit|critical|high|medium|low)\][[:space:]]*/\2 /p'
 }
+security_asks_in() { # <report>: the places code-reviewer wants a security review of
+  plain "$1" | sed -nE 's/^([-+>][[:space:]]*)?[Ss]ecurity [Rr]eview [Nn]eeded:[[:space:]]*//p' |
+    grep -Eivx '(none|no|n\/a)?[.]?'
+}
 record_review() { # <lens> <pass|fail> <sha>: the review and each finding, numbered <lens>-<round>.<k>
   local severity text k=0 agent model
   agent=$(lens_agent "$1") model=$(model_of "$(lens_agent "$1")")
@@ -769,7 +779,7 @@ lens_passes() { # <lens> <report>: the report has a clean verdict and no finding
 cmd_review() {
   [ $# -eq 2 ] || die "usage: factory review <job> <code|security> < report"
   job "$1"
-  local lens=$2 wt sha
+  local lens=$2 wt sha asks
   case $lens in code | security) ;; *) die "a lens is code or security, not '$lens'" ;; esac
   [ "$(stage)" = review ] || die "#$N is in $(stage), not review"
   result gate
@@ -781,6 +791,13 @@ cmd_review() {
     die "the worktree moved after the gate passed on $sha; escalate #$N"
   tr -d '\r' > "$R/review-$lens.md"
   [ -s "$R/review-$lens.md" ] || { rm -f "$R/review-$lens.md"; die "no report on stdin"; }
+  if [ "$lens" = code ]; then
+    asks=$(security_asks_in "$R/review-code.md")
+    if [ -n "$asks" ]; then
+      printf 'Round %s:\n%s\n' "$(get round)" "$asks" >> "$J/security-asked"
+      say "#$N: code-reviewer asks for a security review, so this job needs the security lens"
+    fi
+  fi
   if lens_passes "$lens" "$R/review-$lens.md"; then
     put_result "$lens" pass "$sha"
     record_review "$lens" pass "$sha"
@@ -838,6 +855,8 @@ cmd_merge() {
     why="intake flagged a ui surface"
   elif has_word "$s" security; then
     why="intake flagged a security surface"
+  elif security_asked; then
+    why="code-reviewer asked for a security review"
   elif [ "$(printf '%s' "$t" | exact)" != none ]; then
     why="the approver flagged: ${t:-no Triggers line in decision.md}"
   fi

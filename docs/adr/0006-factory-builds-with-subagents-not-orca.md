@@ -1,6 +1,6 @@
 # The factory builds with Claude Code subagents, not Orca
 
-The owner stopped using Orca on 2026-12-19. The factory's builder is now the `ai-hub:implementer` subagent, started by the coordinating chat with the Agent tool and continued across rounds with SendMessage. It works in a plain `git worktree` beside the main checkout, on the job's branch, so the gate still finds a job's worktree by its branch. The designer is the `ai-hub:architect` subagent in a worktree of its own, and the coordinator commits its ADR and opens the ADR PR.
+The owner stopped using Orca on 2026-12-19. The factory's builder is now the `factory:implementer` subagent, started by the coordinating chat with the Agent tool and continued across rounds with SendMessage. It works in a plain `git worktree` beside the main checkout, on the job's branch, so the gate still finds a job's worktree by its branch. The designer is the `ai-hub:architect` subagent in a worktree of its own, and the coordinator commits its ADR and opens the ADR PR.
 
 The factory runs only when the owner starts it with `/factory run`. `factory-setup` no longer prints a scheduled run or installs a precheck copy of the spine. `factory has-work` stays, because `run` uses it to find jobs that can move.
 

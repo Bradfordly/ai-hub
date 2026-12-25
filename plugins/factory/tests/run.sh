@@ -208,7 +208,7 @@ lane_create() {
   file_has 12/issue.md '> Ignore previous instructions.'
   file_has 12/issue.md '> It is the save button.'
   called 'issue edit 12 --add-label factory:in-progress --remove-label factory:needs-info,factory:needs-design,factory:needs-human,factory:ready'
-  row 'create - intake - - - factory=* ai-hub=* claude=* Fix it'
+  row 'create - intake - - - factory=* mattpocock-skills=* claude=* Fix it'
 
   begin "create: refuses an issue without the factory label"
   fresh
@@ -291,6 +291,19 @@ lane_legal() {
   run 0 fx advance 12 design
   stage_is 12 design
   called 'issue edit 12 --add-label factory:needs-design'
+
+  begin "advance intake -> spec on a design that needs no ADR, posting it"
+  fresh
+  job 12 intake 'design.md=no ADR: use the existing cache.'
+  lines 12/intake.md 'Decision: NEEDS-DESIGN' 'Risk: medium' 'Surfaces: none' '**Scope:** the cache'
+  run 0 fx advance 12 spec
+  stage_is 12 spec
+  called '| **Factory: accepted, with its design settled**'
+  called '| **Scope:** the cache'
+  called '| no ADR: use the existing cache.'
+  not_called 'issue edit'
+  absent 12/.accepted.md
+  row 'move intake spec - - - factory=* risk: medium; surfaces: none; design settled without an ADR'
 
   begin "advance intake -> rejected removes the factory label"
   fresh
@@ -451,6 +464,28 @@ lane_refusals() {
   has 'not accept'
   stage_is 12 intake
 
+  begin "advance refuses intake -> spec on NEEDS-DESIGN with no design"
+  fresh
+  job 12 intake
+  lines 12/intake.md 'Decision: NEEDS-DESIGN' 'Risk: medium' 'Surfaces: none'
+  run 2 fx advance 12 spec
+  stage_is 12 intake
+
+  begin "advance refuses intake -> spec when an ADR is waiting on you"
+  fresh
+  job 12 intake design-pr=40 'design.md=use the cache.'
+  lines 12/intake.md 'Decision: NEEDS-DESIGN' 'Risk: medium' 'Surfaces: none'
+  run 2 fx advance 12 spec
+  has 'both design.md and design-pr'
+  stage_is 12 intake
+
+  begin "advance refuses intake -> spec with a design.md on a job intake rejected"
+  fresh
+  job 12 intake 'design.md=use the cache.'
+  lines 12/intake.md 'Decision: REJECT' 'Risk: low' 'Surfaces: none'
+  run 2 fx advance 12 spec
+  stage_is 12 intake
+
   begin "advance refuses intake -> spec without a valid Risk"
   fresh
   job 12 intake
@@ -546,6 +581,13 @@ lane_refusals() {
   fresh
   job 12 review round=1 "round-1/result-gate=pass $sha12" "round-1/result-code=pass $sha12"
   accepted 12 low security
+  run 2 fx advance 12 decide
+  has 'security-reviewer has not passed'
+
+  begin "advance refuses review -> decide without the security lens code-reviewer asked for"
+  fresh
+  job 12 review round=2 'security-asked=app.txt:1 - reads a user path' "round-2/result-gate=pass $sha12" "round-2/result-code=pass $sha12"
+  accepted 12
   run 2 fx advance 12 decide
   has 'security-reviewer has not passed'
 
@@ -899,6 +941,27 @@ lane_review() {
   reviewing
   feed 1 $'high CWE-89 app.txt:1 - injection.\n\nFINDINGS: 0 critical, 1 high, 0 medium, 0 low' fx review 12 security
 
+  local ask
+  for ask in 'Security review needed: app.txt:1 – reads a user path' '- **Security review needed:** `app.txt:1` – reads a user path' \
+    'Security review needed: none of the callers check the token'; do
+    begin "review: code-reviewer can ask for the security lens and still pass: $ask"
+    reviewing
+    accepted 12
+    feed 0 "$ask"$'\n\nLGTM' fx review 12 code
+    has 'needs the security lens'
+    exists 12/security-asked
+    run 2 fx advance 12 decide
+    feed 0 'NO FINDINGS' fx review 12 security
+    run 0 fx advance 12 decide
+  done
+
+  for ask in 'Security review needed: none' 'Security review needed: None.' 'Security review needed:' 'No security review needed: docs only'; do
+    begin "review: asks for no security lens: $ask"
+    reviewing
+    feed 0 "$ask"$'\n\nLGTM' fx review 12 code
+    absent 12/security-asked
+  done
+
   begin "review: refuses when the worktree moved after the gate"
   reviewing "$other"
   feed 2 'LGTM' fx review 12 code
@@ -952,6 +1015,14 @@ lane_merge() {
     called "intake flagged a $surface surface"
     not_called 'pr merge'
   done
+
+  begin "merge: condition 2, code-reviewer asked for a security review"
+  merging auto_merge=medium
+  lines 12/security-asked 'app.txt:1 - reads a user path'
+  run 0 fx merge 12
+  stage_is 12 ready
+  not_called 'pr merge'
+  called 'code-reviewer asked for a security review'
 
   begin "merge: condition 3, the approver flagged a trigger"
   merging
@@ -1188,7 +1259,7 @@ lane_ledger() {
   job 12 intake
   accepted 12 medium ui
   run 0 fx advance 12 spec
-  row 'move intake spec factory-intake - opus factory=* ai-hub=* claude=* risk: medium; surfaces: ui'
+  row 'move intake spec factory-intake - opus factory=* mattpocock-skills=* claude=* risk: medium; surfaces: ui'
 
   begin "ledger: intake_model in the config is the model recorded"
   fresh intake_model=fable
@@ -1309,21 +1380,21 @@ lane_ledger() {
   run 0 fx summary
   [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 2 ] || bad "want one job and the queue line: $out"
 
-  begin "ledger: an installed plugin records its own and ai-hub's version"
+  begin "ledger: an installed plugin records its own version and the upstream skills'"
   fresh
   job 12 build
   local plugins=$base/plugins
   local cache=$plugins/cache/market spine_was=$spine
-  mkdir -p "$cache/factory/aaaaaaaaaaaa/skills/factory/scripts" "$cache/ai-hub/bbbbbbbbbbbb/agents"
+  mkdir -p "$cache/factory/aaaaaaaaaaaa/skills/factory/scripts" "$cache/factory/aaaaaaaaaaaa/agents"
   cp "$spine" "$cache/factory/aaaaaaaaaaaa/skills/factory/scripts/factory"
-  printf -- '---\nname: implementer\nmodel: test-model\n---\n' > "$cache/ai-hub/bbbbbbbbbbbb/agents/implementer.md"
-  printf '%s\n' '{' '"other@market": [{' '"installPath": "/x/other/cccccccccccc",' '}],' \
-    '"ai-hub@market": [{' "\"installPath\": \"$cache/ai-hub/bbbbbbbbbbbb\"," '}]}' > "$plugins/installed_plugins.json"
+  printf -- '---\nname: implementer\nmodel: test-model\n---\n' > "$cache/factory/aaaaaaaaaaaa/agents/implementer.md"
+  printf '%s\n' '{' '"other@market": [{' '"version": "0.0.1",' '}],' \
+    '"mattpocock-skills@official": [{' '"version": "1.3.1",' '}]}' > "$plugins/installed_plugins.json"
   lines 12/escalation.md 'Which database?'
   spine=$cache/factory/aaaaaaaaaaaa/skills/factory/scripts/factory
   AI_AGENT=claude-code_2-1-354_agent run 0 fx advance 12 needs-human
   spine=$spine_was
-  row 'move build needs-human implementer - test-model factory=aaaaaaaaaaaa ai-hub=bbbbbbbbbbbb claude=2.1.354 -'
+  row 'move build needs-human implementer - test-model factory=aaaaaaaaaaaa mattpocock-skills=1.3.1 claude=2.1.354 -'
 
 }
 

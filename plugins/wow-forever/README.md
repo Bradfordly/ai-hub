@@ -1,9 +1,9 @@
 # wow-forever
 
-WoW: Forever strategy agents and skills, for any class and profession. It's an opt-in plugin in the ai-hub marketplace ([why it's separate](../../docs/adr/0004-domain-plugins-live-under-plugins.md)).
+WoW: Forever strategy agents and skills, for any class and profession. The ai-hub marketplace doesn't ship it at the moment ([why](../../docs/adr/0008-the-repo-ships-one-factory-plugin.md)). To run it from a clone:
 
 ```bash
-claude plugin install wow-forever --marketplace Bradfordly/ai-hub
+claude --plugin-dir plugins/wow-forever
 ```
 
 ## Agents

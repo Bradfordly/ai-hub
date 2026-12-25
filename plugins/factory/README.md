@@ -1,12 +1,42 @@
 # factory
 
-Turns GitHub issues labeled `factory` into reviewed pull requests. Each job runs intake, spec, build, gate, review, decide and merge. A Claude chat in the repo coordinates the work, and the `implementer` subagent builds each job in its own git worktree. The factory runs when you start it; there is no scheduled run yet. The design and its reasons are in [the plan](../../docs/plans/factory.md).
+A software factory for Claude Code: agents that design, build, review and document code to the same written standards, and a pipeline that turns GitHub issues labeled `factory` into reviewed pull requests.
 
 ```bash
 claude plugin install factory --marketplace Bradfordly/ai-hub
 ```
 
-It installs `ai-hub` too, for the `implementer`, `code-reviewer`, `security-reviewer` and `architect` agents. It needs `bash` 3.2+, `git` 2.31+, and a signed-in `gh`.
+It installs [`mattpocock-skills`](https://github.com/mattpocock/skills) too, which its agents build on. The agents work in any repo as soon as it's installed. The pipeline also needs `bash` 3.2+, `git` 2.31+ and a signed-in `gh`, and runs only in repos you [set up](#set-up-a-repo).
+
+## Agents
+
+| Agent | Does | Preloads |
+|---|---|---|
+| `architect` | Design decisions, recorded as lean ADRs in `docs/adr/` | `engineering-principles`, `domain-modeling`\*, `codebase-design`\* |
+| `implementer` | Builds one ticket test-first in its own worktree, and opens a draft PR that ends with an acceptance evidence table | `tdd`\*, `pr`\*, `engineering-principles`, `resiliency`, `delegation-discipline` |
+| `code-reviewer` | Reviews a diff for correctness, standards and spec, ending in `LGTM` or `CHANGES REQUESTED`. Read-only | `code-review`\*, `engineering-principles`, `resiliency`, `change-risk` |
+| `security-reviewer` | Scanner-first CVE pass plus a CWE review. Read-only | `security-baseline` (and `security-aws` on demand) |
+| `docs-writer` | Diátaxis- and Google-style docs, verified against the code | `writing-for-agents`\* |
+| `factory-intake` | Pipeline only: triages an issue and rates its risk. Read-only | `delegation-discipline`, `change-risk` |
+| `factory-spec` | Pipeline only: writes the acceptance criteria and agrees the test seams. Read-only | `engineering-principles`, `codebase-design`\* |
+| `factory-approver` | Pipeline only: the last call before a merge. Read-only | `delegation-discipline`, `change-risk` |
+
+\* From `mattpocock-skills`. `implementer` also loads its `diagnosing-bugs` when a ticket reports a bug.
+
+## Rules
+
+Standards written as reference skills ([why](../../docs/adr/0002-rules-are-reference-skills.md)):
+
+- `engineering-principles`: KISS/YAGNI, DRY by the rule of three, 12-factor, and security and cost as requirements.
+- `resiliency`: timeouts, bounded retries, idempotency, cleanup, graceful shutdown, and concurrency ceilings.
+- `delegation-discipline`: coordinators delegate code to subagents in their own worktrees, escalate only five kinds of decision, and cap workers and retries at 2.
+- `change-risk`: what makes a change low, medium or high risk, which areas need a security review, and which changes the owner merges.
+- `security-baseline`: scanner-first CVEs, CWE checklist, redaction, and finding format.
+- `security-aws`: opt-in AWS checks (IAM, exposure, encryption, cost-based DoS).
+
+## The pipeline
+
+Each job runs intake, spec, build, gate, review, decide and merge. A Claude chat in the repo coordinates the work, and the `implementer` subagent builds each job in its own git worktree. It runs when you start it; there is no scheduled run yet. The design and its reasons are in [the plan](../../docs/plans/factory.md).
 
 ## Set up a repo
 
@@ -39,5 +69,5 @@ The ledger is gitignored, like the rest of `.factory/jobs/`, so it stays on the 
 |---|---|
 | `skills/factory/` | The coordinator's pipeline, builder and designer briefs, and the spine script `scripts/factory`, which is the only thing that changes a job's stage. Run `bash scripts/factory help`. |
 | `skills/factory-setup/` | Installs the factory in one repo. |
-| `agents/` | `factory-intake`, `factory-spec` and `factory-approver`, all read-only. |
+| `agents/`, `rules/` | The agents and standards listed above. |
 | `tests/run.sh` | The spine's fixture tests, run by `scripts/validate.sh`. |

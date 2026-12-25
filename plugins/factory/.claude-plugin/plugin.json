@@ -1,10 +1,13 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "factory",
-  "description": "Turns GitHub issues labeled factory into reviewed pull requests: intake, spec, build, gate, review, decide, merge. Opt-in, one repo at a time.",
+  "description": "A software factory: design, build, review and docs agents with shared engineering rules, and a pipeline that turns GitHub issues labeled factory into reviewed pull requests.",
   "author": { "name": "Bradfordly", "url": "https://github.com/Bradfordly" },
   "repository": "https://github.com/Bradfordly/ai-hub",
   "license": "MIT",
-  "keywords": ["factory", "github", "issues", "pull-requests", "automation"],
-  "dependencies": [{ "name": "ai-hub" }]
+  "keywords": ["factory", "agents", "skills", "code-review", "architecture", "security", "github", "pull-requests", "automation"],
+  "skills": ["./rules/"],
+  "dependencies": [
+    { "name": "mattpocock-skills", "marketplace": "claude-plugins-official" }
+  ]
 }

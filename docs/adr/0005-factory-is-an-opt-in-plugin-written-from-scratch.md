@@ -1,5 +1,7 @@
 # The factory is an opt-in plugin, written from scratch under MIT
 
+**Partly superseded by [0008](0008-the-repo-ships-one-factory-plugin.md):** the factory is now the plugin that holds everything, so installing it is no longer a separate opt-in. The MIT, bash and written-from-scratch decisions stand.
+
 The software factory (GitHub issues in, merged pull requests out, run from a repo chat; see 0006 for how it builds) lives in `plugins/factory/` as its own Claude Code plugin, listed in the hub's `marketplace.json` and installed opt-in. This extends 0004 from domain plugins to heavy engineering workflows.
 
 Three constraints drove this:

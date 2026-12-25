@@ -4,7 +4,7 @@ TODO: one line on what this project is and who uses it.
 
 ## Project facts for agents
 
-The ai-hub agents (`architect`, `code-reviewer`, `docs-writer`, `security-reviewer`) are project-agnostic. They read the facts below at runtime.
+The `factory` plugin's agents are project-agnostic. They read the facts below at runtime.
 
 - **Stack:** TODO (languages, frameworks, cloud, IaC tool)
 - **Commands:** TODO (`test`, `lint`, `typecheck`, `build`; exact invocations)
