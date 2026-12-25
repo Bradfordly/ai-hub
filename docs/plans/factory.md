@@ -1,6 +1,6 @@
 # Plan: the factory plugin
 
-An opt-in plugin, `plugins/factory/`, that turns GitHub issues labeled `factory` into merged pull requests: intake, spec, build, gate, review, decision, merge. It runs from a Claude chat in the repo, when you start it.
+The pipeline in `plugins/factory/` that turns GitHub issues labeled `factory` into merged pull requests: intake, spec, build, gate, review, decision, merge. It runs from a Claude chat in the repo, when you start it.
 
 The design follows the ideas in [zazencodes' software factory v2](https://github.com/zazencodes/zazencodes-season-3/tree/main/src/software-factory-claude-code-v2). That project is GPLv3, so we read it for ideas and copy no text or code from it ([ADR 0005](../adr/0005-factory-is-an-opt-in-plugin-written-from-scratch.md)).
 
@@ -11,7 +11,7 @@ Settled on 2026-12-17. It began as Phase 3 of the [archived Orca plan](../archiv
 | Topic | Decision |
 |---|---|
 | License | Written from scratch under MIT. |
-| Packaging | `plugins/factory/`, installed opt-in, with its own `plugin.json` and a marketplace entry. |
+| Packaging | `plugins/factory/`, the one plugin this repo ships. It holds the agents and rules too ([ADR 0008](../adr/0008-the-repo-ships-one-factory-plugin.md)). A repo still opts in to the pipeline with `factory-setup`. |
 | Runner | The repo's Claude chat, running the `factory` skill as the coordinator when you start it. See [How the factory starts](#how-the-factory-starts). |
 | Queue | GitHub issues labeled `factory`, in repos where `factory-setup` has run. The label is the trust boundary, because adding one needs triage access. |
 | Records | Intake's decision and the spec go on the **issue** as comments. Acceptance evidence goes in the **PR** body. Gate output and reviews stay in local files under `.factory/jobs/`. Nothing is ever posted as a PR approval. |
@@ -19,7 +19,7 @@ Settled on 2026-12-17. It began as Phase 3 of the [archived Orca plan](../archiv
 | Findings | Every finding blocks, nits included. After 3 build rounds the job goes to `needs-human`. |
 | Spine | One bash script, `factory`, using `gh` and its `--jq`. Job state is plain-text files. No Python, Node or jq. It is the only thing that changes a job's stage, and it refuses illegal moves. |
 | Builder | The `implementer` subagent, one per job, in the job's own git worktree on its branch. The coordinator continues the same subagent across rounds while its session lasts. |
-| Other stages | Subagents of the coordinating chat: intake, spec and approver are new plugin agents; the review lenses are the hub's `code-reviewer` and `security-reviewer`. |
+| Other stages | Subagents of the coordinating chat: intake, spec and approver are new plugin agents; the review lenses are `code-reviewer` and `security-reviewer`. |
 | Concurrency | At most 2 jobs at once, starting at 1. |
 | Models | Builder, intake, spec and approver run on Opus, with Fable as a per-repo setting for intake. `code-reviewer` runs on Sonnet; `security-reviewer` runs only when intake flags a security surface. |
 | Job tracking | GitHub labels on the issue show each job's state: `factory:in-progress`, `factory:needs-info`, `factory:needs-design`, `factory:needs-human` and `factory:ready`. `factory summary` lists every job and what waits on you. |
@@ -31,9 +31,9 @@ Settled on 2026-12-17. It began as Phase 3 of the [archived Orca plan](../archiv
 | Stage | Runs as | Produces | On GitHub |
 |---|---|---|---|
 | intake | `factory-intake` agent, without a shell | `intake.md`: ACCEPT, NEEDS-INFO, NEEDS-DESIGN or REJECT; risk (`low`, `medium`, `high`); surfaces (`ui`, `security`, none); the scope it accepted | Decision posted on the issue. NEEDS-INFO adds `factory:needs-info`, and REJECT removes `factory`. |
-| design | `ai-hub:architect` agent (NEEDS-DESIGN only) | A PR with a proposed ADR: the options, a recommendation, and why the others lost | `factory:needs-design`. Merging the ADR PR accepts the design, and the next run writes the spec. |
+| design | `factory:architect` agent (NEEDS-DESIGN only) | A PR with a proposed ADR: the options, a recommendation, and why the others lost | `factory:needs-design`. Merging the ADR PR accepts the design, and the next run writes the spec. |
 | spec | `factory-spec` agent | `spec.md` with numbered, checkable acceptance criteria | Posted on the issue. |
-| build | `ai-hub:implementer` subagent | Commits on `factory/<n>-<slug>`, `build.md` | Draft PR that says "Closes #n", with an `## Acceptance evidence` table. |
+| build | `factory:implementer` subagent | Commits on `factory/<n>-<slug>`, `build.md` | Draft PR that says "Closes #n", with an `## Acceptance evidence` table. |
 | gate | `factory gate` | `round-N/checks.md` | Nothing. |
 | review | `code-reviewer`, plus `security-reviewer` on a security surface | `round-N/review-<lens>.md` | Nothing. |
 | decide | `factory-approver` agent | `decision.md`: APPROVE or ESCALATE, with the question for you | An ESCALATE question is posted on the PR, with `factory:needs-human`. |
@@ -155,10 +155,10 @@ Each phase ships as its own PR.
 
 - **Your feedback is never merged past.** The spine changed: `factory merge` sends waiting feedback, and any new `/factory` comments, to a build round before anything merges or waits on you. `has-work` notices feedback waiting on a job in merge, ready or needs-human. Four new cases bring the tests to 110.
 - **The skill creates the builder's worktree first,** with `git worktree add -b factory/<n>-<slug>`, because the gate finds a job's worktree by its branch. (Changed 2026-12-19; see ADR 0006.)
-- **The coordinator starts the `ai-hub:implementer` subagent for each job,** and continues the same one with SendMessage in later rounds, so the implementer's model and preloaded skills apply. (Changed 2026-12-19; see ADR 0006.)
+- **The coordinator starts the `factory:implementer` subagent for each job,** and continues the same one with SendMessage in later rounds, so the implementer's model and preloaded skills apply. (Changed 2026-12-19; see ADR 0006.)
 - **Stage agents only read.** The coordinator saves each answer, as returned, to its file, so no stage agent can write into the checkout. Intake has no shell. Spec and the approver have one, for `gh` and `git` reads, like the reviewers.
 - **An ADR PR says `Refs #<n>`,** so merging the design leaves the issue open for the spec.
-- **`factory` depends on `ai-hub`** for `implementer`, the reviewers and `architect`.
+- **`factory` ships `implementer`, the reviewers and `architect`.** (Changed 2026-12-25; see ADR 0008. Before that, they came from a separate `ai-hub` plugin.)
 
 ### F3: First repo
 

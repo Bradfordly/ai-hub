@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# factory: the spine of the ai-hub factory plugin (MIT).
+# factory: the spine of the factory plugin (MIT).
 #
 # Moves GitHub issues labeled `factory` through intake, spec, build, gate, review,
 # decide and merge. It is the only thing that changes a job's stage, and it refuses
@@ -8,7 +8,7 @@
 set -uo pipefail
 
 PLUGIN=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd) # the factory plugin's root
-VERSIONS="" HUB=""                                            # set by versions
+VERSIONS=""                                                   # set by versions
 
 # The legal moves. `factory advance <job> <to>` makes each one after checking the files
 # that justify it. Only `factory merge` moves a job out of merge (to MERGE_MOVES), and
@@ -210,36 +210,28 @@ check_intake() { # Risk and Surfaces are well formed
 
 # --- the ledger --------------------------------------------------------------------------
 
-versions() { # sets VERSIONS, and HUB to the ai-hub plugin's root
+versions() { # sets VERSIONS: this plugin, the upstream skills its agents preload, and Claude Code
   [ -z "$VERSIONS" ] || return 0
-  local factory hub claude=${AI_AGENT:-} market
+  local factory skills="" claude=${AI_AGENT:-} cache
   if [ -d "$PLUGIN/../../.claude-plugin" ]; then # a checkout of the hub
-    HUB=$PLUGIN/../..
     factory=$(git -C "$PLUGIN" describe --always --dirty --abbrev=12 --exclude='*' 2> /dev/null)
-    hub=$factory
   else # an install: <plugins>/cache/<marketplace>/factory/<version>
-    factory=${PLUGIN##*/} market=${PLUGIN%/*/*}
-    HUB=$(awk -v k="\"ai-hub@${market##*/}\"" '
-      index($0, k) { f = 1 }
-      f && sub(/.*"installPath": *"/, "") { sub(/".*/, ""); print; exit }
-    ' "${market%/*/*}/installed_plugins.json" 2> /dev/null | tr -s '\\' '/')
-    hub=${HUB##*/}
+    factory=${PLUGIN##*/} cache=${PLUGIN%/*/*/*}
+    skills=$(awk '
+      /"mattpocock-skills@/ { f = 1 }
+      f && sub(/.*"version": *"/, "") { sub(/".*/, ""); print; exit }
+    ' "${cache%/*}/installed_plugins.json" 2> /dev/null)
   fi
   if [[ $claude =~ ^claude-code_([0-9]+)-([0-9]+)-([0-9]+) ]]; then
     claude=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}
   else
     claude=unknown
   fi
-  VERSIONS="factory=${factory:-unknown} ai-hub=${hub:-unknown} claude=$claude"
+  VERSIONS="factory=${factory:-unknown} mattpocock-skills=${skills:-unknown} claude=$claude"
 }
 model_of() { # <agent>: the model it is set to run on
-  local f
   if [ "$1" = factory-intake ] && [ -n "$INTAKE_MODEL" ]; then printf '%s' "$INTAKE_MODEL"; return 0; fi
-  versions
-  for f in "$PLUGIN/agents/$1.md" "$HUB/agents/$1.md"; do
-    [ -f "$f" ] && tr -d '\r' < "$f" | sed -n 's/^model:[[:space:]]*//p' | sed -n 1p && return 0
-  done
-  return 0
+  [ ! -f "$PLUGIN/agents/$1.md" ] || tr -d '\r' < "$PLUGIN/agents/$1.md" | sed -n 's/^model:[[:space:]]*//p' | sed -n 1p
 }
 record() { # <event> <subject> <result> <source> <head> <model> <note>: append a row; - for nothing
   local f=$JOBS/ledger.tsv note

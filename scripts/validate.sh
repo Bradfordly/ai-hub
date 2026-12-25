@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lint the hub: skill and agent frontmatter, then the Claude Code plugin manifests.
-# Covers the root ai-hub plugin and each plugin under plugins/.
+# Covers each plugin under plugins/, whether or not the marketplace lists it.
 # Exits non-zero on the first category of failure. Run before every commit.
 set -euo pipefail
 shopt -s nullglob
@@ -12,8 +12,7 @@ err() { echo "error: $*" >&2; fail=1; }
 # Print the value of frontmatter field $2 in file $1 (first match only).
 field() { sed -n '/^---$/,/^---$/{s/^'"$2"': *//p;}' "$1" | head -n1; }
 
-# Plugin roots: the hub itself, plus each nested plugin.
-roots=("$REPO")
+roots=()
 for dir in "$REPO"/plugins/*/; do roots+=("${dir%/}"); done
 
 for root in "${roots[@]}"; do
@@ -33,10 +32,10 @@ for root in "${roots[@]}"; do
   done
 done
 
-# No project leakage into the engineering hub's agents, rules, or skills.
-if grep -rIl -i 'bradfordly-games' "$REPO/agents" "$REPO/rules" "$REPO/skills" >/dev/null 2>&1; then
-  err "project-specific name found in agents/rules/skills: $(grep -rIl -i 'bradfordly-games' "$REPO/agents" "$REPO/rules" "$REPO/skills" | tr '\n' ' ')"
-fi
+# No project leakage into the factory's agents, rules, or skills.
+factory="$REPO/plugins/factory"
+leaks="$(grep -rIl -i 'bradfordly-games' "$factory/agents" "$factory/rules" "$factory/skills" | tr '\n' ' ' || true)"
+[ -z "$leaks" ] || err "project-specific name found in agents/rules/skills: $leaks"
 
 # The guard hook's fixture tests.
 bash "$REPO/tests/guard/run.sh" >/dev/null || err "tests/guard/run.sh failed; run it for details"

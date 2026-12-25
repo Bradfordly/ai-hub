@@ -7,7 +7,7 @@
     }
   },
   "enabledPlugins": {
-    "ai-hub@ai-hub": true,
+    "factory@ai-hub": true,
     "mattpocock-skills@claude-plugins-official": true
   },
   "hooks": {

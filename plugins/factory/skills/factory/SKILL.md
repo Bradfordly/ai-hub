@@ -49,22 +49,22 @@ Read the job's `stage` file and do that stage's row. After each move, carry on w
 
 ## The builder
 
-Each job's builder is the `ai-hub:implementer` subagent, working in the job's **worktree**: `<main checkout>-factory-<n>`, beside the main checkout, on the job's branch (the `branch` file). Its briefs are in [briefs.md](briefs.md). Keep three files in the job folder: `builder` holds the implementer's agent ID, `sent` the last round you sent it, and `brief.md` the text you sent. A job whose `round` is ahead of `sent` has a round to send.
+Each job's builder is the `factory:implementer` subagent, working in the job's **worktree**: `<main checkout>-factory-<n>`, beside the main checkout, on the job's branch (the `branch` file). Its briefs are in [briefs.md](briefs.md). Keep three files in the job folder: `builder` holds the implementer's agent ID, `sent` the last round you sent it, and `brief.md` the text you sent. A job whose `round` is ahead of `sent` has a round to send.
 
 1. **Make the worktree,** when `git worktree list` has none on `branch`: `git fetch origin <base>`, then `git worktree add -b <branch> <worktree> origin/<base>`.
-2. **Send the round.** Continue the agent in `builder` with SendMessage, passing `brief.md`. When there is no `builder` file, or SendMessage can't reach it because the session that started it has ended, start a fresh `ai-hub:implementer` with the Agent tool instead, and save its agent ID to `builder`. A fresh implementer on a later round gets the round 1 brief followed by that round's message. Then write the round to `sent`.
+2. **Send the round.** Continue the agent in `builder` with SendMessage, passing `brief.md`. When there is no `builder` file, or SendMessage can't reach it because the session that started it has ended, start a fresh `factory:implementer` with the Agent tool instead, and save its agent ID to `builder`. A fresh implementer on a later round gets the round 1 brief followed by that round's message. Then write the round to `sent`.
 3. **Act on the report.** The implementer's report comes back as the tool result. Start the builders of several jobs in one message, so they run side by side. A run that finds a job in `build` with its round already sent and no report (the session ended mid-round) sends that round again to a fresh implementer; the worktree and the pushed commits hold the work so far.
 
 ## The designer
 
-For NEEDS-DESIGN, make a worktree for the design: `git fetch origin <base>`, then `git worktree add -b factory/<n>-design <main checkout>-factory-<n>-design origin/<base>`. Start the `ai-hub:architect` agent with the designer brief from [briefs.md](briefs.md), where `<worktree>` is the design worktree. When it reports, commit the ADR it wrote in that worktree, push its branch, and open a pull request against `<base>` titled "ADR: <the decision>", with a body that says the ADR decides #<n>, written as "Refs #<n>", so merging it leaves the issue open. Pass the message and body as files.
+For NEEDS-DESIGN, make a worktree for the design: `git fetch origin <base>`, then `git worktree add -b factory/<n>-design <main checkout>-factory-<n>-design origin/<base>`. Start the `factory:architect` agent with the designer brief from [briefs.md](briefs.md), where `<worktree>` is the design worktree. When it reports, commit the ADR it wrote in that worktree, push its branch, and open a pull request against `<base>` titled "ADR: <the decision>", with a body that says the ADR decides #<n>, written as "Refs #<n>", so merging it leaves the issue open. Pass the message and body as files.
 
 ## Review
 
 Find the job's worktree (`git worktree list`, the one on `branch`). Start the lenses in parallel, in one message:
 
-- `ai-hub:code-reviewer`, always. Prompt: "Review PR #<pr> for factory job #<n>. The branch is checked out at `<worktree>`. Read code there, and take the diff with `git -C <worktree> diff origin/<base>...HEAD`. The spec is `<job folder>/spec.md`. The PR body's `## Acceptance evidence` table is the builder's proof of it."
-- `ai-hub:security-reviewer`, when `intake.md`'s `Surfaces` include `security`. Use the same prompt without the spec sentences.
+- `factory:code-reviewer`, always. Prompt: "Review PR #<pr> for factory job #<n>. The branch is checked out at `<worktree>`. Read code there, and take the diff with `git -C <worktree> diff origin/<base>...HEAD`. The spec is `<job folder>/spec.md`. The PR body's `## Acceptance evidence` table is the builder's proof of it."
+- `factory:security-reviewer`, when `intake.md`'s `Surfaces` include `security`. Use the same prompt without the spec sentences.
 
 For each report, write it unchanged to `<job folder>/lens.md` and run `factory review <n> <code|security> < <job folder>/lens.md`. The spine saves it as `review-<lens>.md` and records the result: exit 0 passed, 1 failed.
 

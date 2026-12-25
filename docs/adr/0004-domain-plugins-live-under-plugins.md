@@ -1,5 +1,7 @@
 # Domain plugins live under plugins/, outside the engineering hub
 
+**Amended by [0008](0008-the-repo-ships-one-factory-plugin.md):** there is no root plugin any more. Every plugin lives under `plugins/`, and `wow-forever` is no longer listed in the marketplace.
+
 Agents and skills for a non-engineering domain, starting with `wow-forever` (WoW: Forever strategy), live in `plugins/<name>/` as their own Claude Code plugin. The hub's `marketplace.json` lists them next to `ai-hub`.
 
 Two constraints drove this:

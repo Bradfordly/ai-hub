@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install ai-hub's agents, skills, and rules into the current user's harness,
+# Install the factory plugin into the current user's harness,
 # and copy the guard hook to ~/.claude/hooks (see templates/project/.claude/hooks).
 #
 #   scripts/bootstrap.sh            # plugin mode (default when `claude` is on PATH)
@@ -47,7 +47,7 @@ install_plugins() {
   fi
   claude plugin marketplace update claude-plugins-official
   claude plugin install mattpocock-skills@claude-plugins-official
-  claude plugin install ai-hub --marketplace "$MARKETPLACE"
+  claude plugin install factory --marketplace "$MARKETPLACE"
   claude plugin list
 }
 
@@ -55,7 +55,10 @@ link_all() {
   local skill_dests=("$HOME/.claude/skills" "$HOME/.agents/skills")
   mkdir -p "$HOME/.claude/agents" "${skill_dests[@]}"
 
-  for agent in "$REPO"/agents/*.md; do
+  # The issue pipeline (skills/ and the factory-* agents) runs only as an installed plugin.
+  local plugin="$REPO/plugins/factory"
+  for agent in "$plugin"/agents/*.md; do
+    case "$(basename "$agent")" in factory-*) continue ;; esac
     link "$agent" "$HOME/.claude/agents/$(basename "$agent")"
   done
 
@@ -72,10 +75,10 @@ link_all() {
     skill_dirs+=("$upstream/$rel")
   done < <(sed -n 's/^ *"\.\/\(skills\/[^"]*\)",\{0,1\}$/\1/p' "$upstream/.claude-plugin/plugin.json")
 
-  # Hub skills and rules (rules are reference skills; see docs/adr/0002).
+  # The plugin's rules (reference skills; see docs/adr/0002).
   while IFS= read -r -d '' skill_md; do
     skill_dirs+=("$(dirname "$skill_md")")
-  done < <(find "$REPO/skills" "$REPO/rules" -mindepth 2 -maxdepth 2 -name SKILL.md -print0)
+  done < <(find "$plugin/rules" -mindepth 2 -maxdepth 2 -name SKILL.md -print0)
 
   for dest in "${skill_dests[@]}"; do
     for dir in "${skill_dirs[@]}"; do

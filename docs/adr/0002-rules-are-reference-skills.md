@@ -1,6 +1,6 @@
 # Rules are reference skills, not Claude rules files
 
-Each rule lives at `rules/<name>/SKILL.md`, as a model-invoked reference skill, rather than as a `.claude/rules/*.md` file or a plain doc.
+Each rule lives at `rules/<name>/SKILL.md` in its plugin, as a model-invoked reference skill, rather than as a `.claude/rules/*.md` file or a plain doc.
 
 Three constraints drove this:
 

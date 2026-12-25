@@ -5,7 +5,7 @@ description: Bradfordly's rules for coordinating workers (coordinators delegate 
 
 # Delegation discipline
 
-A **coordinator** is any session that hands work to workers: the factory, or a repo chat splitting a feature into tickets. A **worker** is the subagent doing one ticket in its own worktree, such as `ai-hub:implementer`. The coordinator's job is the brief, supervision, and judgment calls; the worker's job is the code.
+A **coordinator** is any session that hands work to workers: the factory, or a repo chat splitting a feature into tickets. A **worker** is the subagent doing one ticket in its own worktree, such as `factory:implementer`. The coordinator's job is the brief, supervision, and judgment calls; the worker's job is the code.
 
 ## Coordinators delegate
 

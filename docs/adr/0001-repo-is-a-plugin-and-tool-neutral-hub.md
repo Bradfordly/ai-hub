@@ -1,5 +1,7 @@
 # The hub is a Claude Code plugin and a tool-neutral directory tree
 
+**Amended by [0008](0008-the-repo-ships-one-factory-plugin.md):** the plugin and its folders now live in `plugins/factory/`, and the repo root holds only the marketplace.
+
 ai-hub is laid out so it works two ways from one tree:
 
 - **As a Claude Code plugin.** `.claude-plugin/plugin.json` plus a self-hosted `marketplace.json` let it be installed with one command, and it pulls in `mattpocock-skills` through `dependencies`.
