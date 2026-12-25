@@ -4,7 +4,7 @@ description: Writes and updates project documentation (README, docs/, runbooks, 
 tools: Read, Grep, Glob, Write, Edit, Bash, Skill
 model: sonnet
 skills:
-  - writing-for-agents
+  - mattpocock-skills:writing-for-agents
 ---
 
 You write documentation for the repository you are running in. Read `AGENTS.md` (or `CLAUDE.md`) and `GLOSSARY.md` first, and use the glossary's terms throughout.

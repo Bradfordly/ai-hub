@@ -13,7 +13,7 @@ This page is the checklist for adding or editing a profile in a plugin's `agents
 | `model` | `opus` for design and judgement-heavy agents. `sonnet` for review, docs, and other high-volume work. `inherit` only when the caller's choice matters. |
 | `effort` | `high` for `architect`. Leave it unset elsewhere unless a run shows it's needed. |
 | `maxTurns` | Set it on agents that run in CI, so a stuck run fails fast. |
-| `skills` | Preload the rule skills and upstream skills the agent always needs. Preloading costs context on every run, so list only what every run uses. Load on-demand material through the Skill tool. |
+| `skills` | Preload the rule skills and upstream skills the agent always needs. Preloading costs context on every run, so list only what every run uses. Load on-demand material through the Skill tool. Name the plugin's own skills bare, and another plugin's as `<plugin>:<skill>` ([ADR 0009](adr/0009-agents-name-upstream-skills-by-plugin.md)). |
 | `permissionMode`, `hooks`, `mcpServers` | **Ignored for plugin-installed agents.** Put guardrails a plugin agent needs in `tools` and `disallowedTools`. |
 
 ## Body
@@ -25,6 +25,8 @@ This page is the checklist for adding or editing a profile in a plugin's `agents
 - **Plan for a headless run, where no human answers questions.** Say what the agent does instead: record open questions, with a recommended answer for each, in its output.
 
 ## Checks
+
+`validate.sh` checks that every preload exists, is named the right way, and can be preloaded. To see how an agent behaves, dispatch it as a subagent, as below. `claude --agent <name>` skips the preloads, so it tests a different agent.
 
 ```bash
 scripts/validate.sh

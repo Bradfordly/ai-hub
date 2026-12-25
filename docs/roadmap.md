@@ -7,9 +7,9 @@ Planned additions, ranked by value to headless and cloud runs. Each new agent fo
 | Agent | Purpose | Preloads | Notes |
 |---|---|---|---|
 | `researcher` | Answers a question from primary sources and writes cited notes to `docs/research/` | `research` | `architect` delegates fact-finding to it. |
-| `debugger` | Drives a hard bug to a fix with a regression test | `diagnosing-bugs` | Done when one command goes red on the bug, then green after the fix. |
-| `test-reviewer` | Reviews tests for implementation coupling, tautologies, and horizontal slicing | `tdd` | Could become a third axis of `code-reviewer` instead. Decide after the first runs. |
-| `retro-curator` | Runs `retro` over session logs and opens PRs against this hub | `retro`, `writing-for-agents` | Closes the loop that keeps agents improving. |
+| `debugger` | Drives a hard bug to a fix with a regression test | `diagnosing-bugs` | Done when one command goes red on the bug, then green after the fix. `implementer` already loads this skill for a bug ticket, so build this only for bugs with no ticket. |
+| `test-reviewer` | Reviews tests for implementation coupling, tautologies, and horizontal slicing | `tdd` | Could become another axis of `code-reviewer` instead. Decide after the first runs. |
+| `retro-curator` | Runs `retro` over session logs and opens PRs against this hub | `writing-for-agents` | Closes the loop that keeps agents improving. `retro` sets `disable-model-invocation`, so it can't be preloaded. |
 
 ## Enhancements
 

@@ -21,7 +21,7 @@ Settled on 2026-12-17. It began as Phase 3 of the [archived Orca plan](../archiv
 | Builder | The `implementer` subagent, one per job, in the job's own git worktree on its branch. The coordinator continues the same subagent across rounds while its session lasts. |
 | Other stages | Subagents of the coordinating chat: intake, spec and approver are new plugin agents; the review lenses are `code-reviewer` and `security-reviewer`. |
 | Concurrency | At most 2 jobs at once, starting at 1. |
-| Models | Builder, intake, spec and approver run on Opus, with Fable as a per-repo setting for intake. `code-reviewer` runs on Sonnet; `security-reviewer` runs only when intake flags a security surface. |
+| Models | Builder, intake, spec and approver run on Opus, with Fable as a per-repo setting for intake. `code-reviewer` runs on Sonnet; `security-reviewer` runs only when intake flags a security surface or `code-reviewer` asks for it. |
 | Job tracking | GitHub labels on the issue show each job's state: `factory:in-progress`, `factory:needs-info`, `factory:needs-design`, `factory:needs-human` and `factory:ready`. `factory summary` lists every job and what waits on you. |
 | Outcomes | The spine appends every move, gate, review, finding and piece of feedback to `.factory/jobs/ledger.tsv`. A finding is unproven until the owner, a commit or a later review settles it ([ADR 0007](../adr/0007-the-factory-learns-from-outcomes.md)). |
 | Feedback | In the repo's chat, or as a PR comment of yours that starts with `/factory`. The next run picks it up. Comments from anyone else are information only. |
@@ -31,11 +31,11 @@ Settled on 2026-12-17. It began as Phase 3 of the [archived Orca plan](../archiv
 | Stage | Runs as | Produces | On GitHub |
 |---|---|---|---|
 | intake | `factory-intake` agent, without a shell | `intake.md`: ACCEPT, NEEDS-INFO, NEEDS-DESIGN or REJECT; risk (`low`, `medium`, `high`); surfaces (`ui`, `security`, none); the scope it accepted | Decision posted on the issue. NEEDS-INFO adds `factory:needs-info`, and REJECT removes `factory`. |
-| design | `factory:architect` agent (NEEDS-DESIGN only) | A PR with a proposed ADR: the options, a recommendation, and why the others lost | `factory:needs-design`. Merging the ADR PR accepts the design, and the next run writes the spec. |
-| spec | `factory-spec` agent | `spec.md` with numbered, checkable acceptance criteria | Posted on the issue. |
+| design | `factory:architect` agent (NEEDS-DESIGN only) | A PR with a proposed ADR: the options, a recommendation, and why the others lost. Or `design.md`, when the decision needs no ADR | `factory:needs-design`. Merging the ADR PR accepts the design, and the next run writes the spec. A decision with no ADR is posted on the issue, and the spec follows at once. |
+| spec | `factory-spec` agent | `spec.md` with numbered, checkable acceptance criteria, each naming the seam its test uses | Posted on the issue. |
 | build | `factory:implementer` subagent | Commits on `factory/<n>-<slug>`, `build.md` | Draft PR that says "Closes #n", with an `## Acceptance evidence` table. |
 | gate | `factory gate` | `round-N/checks.md` | Nothing. |
-| review | `code-reviewer`, plus `security-reviewer` on a security surface | `round-N/review-<lens>.md` | Nothing. |
+| review | `code-reviewer`, plus `security-reviewer` on a security surface, or when `code-reviewer` asks for it | `round-N/review-<lens>.md` | Nothing. |
 | decide | `factory-approver` agent | `decision.md`: APPROVE or ESCALATE, with the question for you | An ESCALATE question is posted on the PR, with `factory:needs-human`. |
 | merge | `factory merge` | — | Auto-merge, or the PR is marked ready with `factory:ready` for you to merge. |
 
@@ -59,10 +59,10 @@ Settled on 2026-12-17. It began as Phase 3 of the [archived Orca plan](../archiv
 2. **The job is within the risk the repo opted in to.** High risk and `security` surfaces always go to you.
    - `low`: intake rated it `low`, with no `ui` or `security` surface.
    - `medium`: intake rated it `low` or `medium`, with no `security` surface. A `ui` surface is fine.
-3. **The approver said APPROVE.** It also confirmed that the change touches none of these:
-   - auth or permissions, money, or data migrations;
-   - deploy, CI or infrastructure config;
-   - dependencies;
+   - Either way, a job where `code-reviewer` asked for a security review goes to you.
+3. **The approver said APPROVE.** It also confirmed that the change has none of these:
+   - a sensitive area or a one-way door, as the `change-risk` rule defines them;
+   - a higher risk than intake rated;
    - a product decision hidden in a spec assumption.
 4. **The exact head being merged is clean.** Every lens passed on it, and the gate passed on it after syncing with the base branch. If the sync changed the head, one more gate-and-review round runs on the new head first.
 5. **GitHub checks passed** on that head, when the repo has CI. `factory merge` reads them with `gh pr checks`. If they are still running, the job waits for the next run.
@@ -81,9 +81,9 @@ plugins/factory/
   skills/factory/briefs.md          what the coordinator sends the builder and the designer
   skills/factory/scripts/factory    the spine
   skills/factory-setup/SKILL.md     installs the factory into one repo
-  agents/factory-intake.md
-  agents/factory-spec.md
-  agents/factory-approver.md
+  agents/                           the stage agents (factory-*), the builder, the reviewers,
+                                    the architect and the docs writer
+  rules/                            the standards those agents preload
   tests/run.sh                      spine fixture tests, with a stub gh on PATH
 ```
 

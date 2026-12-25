@@ -292,6 +292,19 @@ lane_legal() {
   stage_is 12 design
   called 'issue edit 12 --add-label factory:needs-design'
 
+  begin "advance intake -> spec on a design that needs no ADR, posting it"
+  fresh
+  job 12 intake 'design.md=no ADR: use the existing cache.'
+  lines 12/intake.md 'Decision: NEEDS-DESIGN' 'Risk: medium' 'Surfaces: none' '**Scope:** the cache'
+  run 0 fx advance 12 spec
+  stage_is 12 spec
+  called '| **Factory: accepted, with its design settled**'
+  called '| **Scope:** the cache'
+  called '| no ADR: use the existing cache.'
+  not_called 'issue edit'
+  absent 12/.accepted.md
+  row 'move intake spec - - - factory=* risk: medium; surfaces: none; design settled without an ADR'
+
   begin "advance intake -> rejected removes the factory label"
   fresh
   job 12 intake
@@ -451,6 +464,28 @@ lane_refusals() {
   has 'not accept'
   stage_is 12 intake
 
+  begin "advance refuses intake -> spec on NEEDS-DESIGN with no design"
+  fresh
+  job 12 intake
+  lines 12/intake.md 'Decision: NEEDS-DESIGN' 'Risk: medium' 'Surfaces: none'
+  run 2 fx advance 12 spec
+  stage_is 12 intake
+
+  begin "advance refuses intake -> spec when an ADR is waiting on you"
+  fresh
+  job 12 intake design-pr=40 'design.md=use the cache.'
+  lines 12/intake.md 'Decision: NEEDS-DESIGN' 'Risk: medium' 'Surfaces: none'
+  run 2 fx advance 12 spec
+  has 'both design.md and design-pr'
+  stage_is 12 intake
+
+  begin "advance refuses intake -> spec with a design.md on a job intake rejected"
+  fresh
+  job 12 intake 'design.md=use the cache.'
+  lines 12/intake.md 'Decision: REJECT' 'Risk: low' 'Surfaces: none'
+  run 2 fx advance 12 spec
+  stage_is 12 intake
+
   begin "advance refuses intake -> spec without a valid Risk"
   fresh
   job 12 intake
@@ -546,6 +581,13 @@ lane_refusals() {
   fresh
   job 12 review round=1 "round-1/result-gate=pass $sha12" "round-1/result-code=pass $sha12"
   accepted 12 low security
+  run 2 fx advance 12 decide
+  has 'security-reviewer has not passed'
+
+  begin "advance refuses review -> decide without the security lens code-reviewer asked for"
+  fresh
+  job 12 review round=2 'security-asked=app.txt:1 - reads a user path' "round-2/result-gate=pass $sha12" "round-2/result-code=pass $sha12"
+  accepted 12
   run 2 fx advance 12 decide
   has 'security-reviewer has not passed'
 
@@ -899,6 +941,27 @@ lane_review() {
   reviewing
   feed 1 $'high CWE-89 app.txt:1 - injection.\n\nFINDINGS: 0 critical, 1 high, 0 medium, 0 low' fx review 12 security
 
+  local ask
+  for ask in 'Security review needed: app.txt:1 – reads a user path' '- **Security review needed:** `app.txt:1` – reads a user path' \
+    'Security review needed: none of the callers check the token'; do
+    begin "review: code-reviewer can ask for the security lens and still pass: $ask"
+    reviewing
+    accepted 12
+    feed 0 "$ask"$'\n\nLGTM' fx review 12 code
+    has 'needs the security lens'
+    exists 12/security-asked
+    run 2 fx advance 12 decide
+    feed 0 'NO FINDINGS' fx review 12 security
+    run 0 fx advance 12 decide
+  done
+
+  for ask in 'Security review needed: none' 'Security review needed: None.' 'Security review needed:' 'No security review needed: docs only'; do
+    begin "review: asks for no security lens: $ask"
+    reviewing
+    feed 0 "$ask"$'\n\nLGTM' fx review 12 code
+    absent 12/security-asked
+  done
+
   begin "review: refuses when the worktree moved after the gate"
   reviewing "$other"
   feed 2 'LGTM' fx review 12 code
@@ -952,6 +1015,14 @@ lane_merge() {
     called "intake flagged a $surface surface"
     not_called 'pr merge'
   done
+
+  begin "merge: condition 2, code-reviewer asked for a security review"
+  merging auto_merge=medium
+  lines 12/security-asked 'app.txt:1 - reads a user path'
+  run 0 fx merge 12
+  stage_is 12 ready
+  not_called 'pr merge'
+  called 'code-reviewer asked for a security review'
 
   begin "merge: condition 3, the approver flagged a trigger"
   merging

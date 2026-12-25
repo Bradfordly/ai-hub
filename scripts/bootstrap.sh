@@ -9,7 +9,7 @@
 #
 # Environment:
 #   AI_HUB_MARKETPLACE   marketplace source for plugin mode (default: Bradfordly/ai-hub)
-#   AI_HUB_CACHE         where --link clones upstream skills (default: ~/.cache/ai-hub)
+#   AI_HUB_CACHE         where --link keeps upstream skills and agent copies (default: ~/.cache/ai-hub)
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -53,13 +53,15 @@ install_plugins() {
 
 link_all() {
   local skill_dests=("$HOME/.claude/skills" "$HOME/.agents/skills")
-  mkdir -p "$HOME/.claude/agents" "${skill_dests[@]}"
+  mkdir -p "$HOME/.claude/agents" "$CACHE/agents" "${skill_dests[@]}"
 
   # The issue pipeline (skills/ and the factory-* agents) runs only as an installed plugin.
   local plugin="$REPO/plugins/factory"
   for agent in "$plugin"/agents/*.md; do
     case "$(basename "$agent")" in factory-*) continue ;; esac
-    link "$agent" "$HOME/.claude/agents/$(basename "$agent")"
+    # Linked skills have no plugin prefix, so link a copy of the agent that names them without it.
+    sed 's/mattpocock-skills://g' "$agent" > "$CACHE/agents/$(basename "$agent")"
+    link "$CACHE/agents/$(basename "$agent")" "$HOME/.claude/agents/$(basename "$agent")"
   done
 
   # Upstream mattpocock skills: the promoted set listed in its plugin.json.

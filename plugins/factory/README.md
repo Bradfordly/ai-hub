@@ -12,14 +12,16 @@ It installs [`mattpocock-skills`](https://github.com/mattpocock/skills) too, whi
 
 | Agent | Does | Preloads |
 |---|---|---|
-| `architect` | Design decisions, recorded as lean ADRs in `docs/adr/` | `engineering-principles`, `domain-modeling`, `codebase-design` |
-| `implementer` | Builds one ticket test-first in its own worktree, and opens a draft PR that ends with an acceptance evidence table | `tdd`, `pr`, `engineering-principles`, `resiliency`, `delegation-discipline` |
-| `code-reviewer` | Reviews a diff, ending in `LGTM` or `CHANGES REQUESTED`. Read-only | `code-review`, `engineering-principles`, `resiliency` |
+| `architect` | Design decisions, recorded as lean ADRs in `docs/adr/` | `engineering-principles`, `domain-modeling`\*, `codebase-design`\* |
+| `implementer` | Builds one ticket test-first in its own worktree, and opens a draft PR that ends with an acceptance evidence table | `tdd`\*, `pr`\*, `engineering-principles`, `resiliency`, `delegation-discipline` |
+| `code-reviewer` | Reviews a diff for correctness, standards and spec, ending in `LGTM` or `CHANGES REQUESTED`. Read-only | `code-review`\*, `engineering-principles`, `resiliency`, `change-risk` |
 | `security-reviewer` | Scanner-first CVE pass plus a CWE review. Read-only | `security-baseline` (and `security-aws` on demand) |
-| `docs-writer` | Diátaxis- and Google-style docs, verified against the code | `writing-for-agents` |
-| `factory-intake` | Pipeline only: triages an issue and rates its risk. Read-only | `delegation-discipline` |
-| `factory-spec` | Pipeline only: writes the acceptance criteria. Read-only | `engineering-principles` |
-| `factory-approver` | Pipeline only: the last call before a merge. Read-only | `delegation-discipline` |
+| `docs-writer` | Diátaxis- and Google-style docs, verified against the code | `writing-for-agents`\* |
+| `factory-intake` | Pipeline only: triages an issue and rates its risk. Read-only | `delegation-discipline`, `change-risk` |
+| `factory-spec` | Pipeline only: writes the acceptance criteria and agrees the test seams. Read-only | `engineering-principles`, `codebase-design`\* |
+| `factory-approver` | Pipeline only: the last call before a merge. Read-only | `delegation-discipline`, `change-risk` |
+
+\* From `mattpocock-skills`. `implementer` also loads its `diagnosing-bugs` when a ticket reports a bug.
 
 ## Rules
 
@@ -28,6 +30,7 @@ Standards written as reference skills ([why](../../docs/adr/0002-rules-are-refer
 - `engineering-principles`: KISS/YAGNI, DRY by the rule of three, 12-factor, and security and cost as requirements.
 - `resiliency`: timeouts, bounded retries, idempotency, cleanup, graceful shutdown, and concurrency ceilings.
 - `delegation-discipline`: coordinators delegate code to subagents in their own worktrees, escalate only five kinds of decision, and cap workers and retries at 2.
+- `change-risk`: what makes a change low, medium or high risk, which areas need a security review, and which changes the owner merges.
 - `security-baseline`: scanner-first CVEs, CWE checklist, redaction, and finding format.
 - `security-aws`: opt-in AWS checks (IAM, exposure, encryption, cost-based DoS).
 
