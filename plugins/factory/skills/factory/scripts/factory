@@ -7,6 +7,9 @@
 
 set -uo pipefail
 
+PLUGIN=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd) # the factory plugin's root
+VERSIONS="" HUB=""                                            # set by versions
+
 # The legal moves. `factory advance <job> <to>` makes each one after checking the files
 # that justify it. Only `factory merge` moves a job out of merge (to MERGE_MOVES), and
 # `factory reject` stops any job that is not done or rejected.
@@ -38,9 +41,23 @@ usage: factory <command> [args]
   gate <job>             Run the main checkout's .factory/checks.sh in the job's worktree.
   review <job> <lens>    Save a lens report from stdin; record pass or fail. Lens: code, security.
   merge <job>            Merge when every auto-merge condition holds, else hand the PR to you.
-  feedback <job> [-]     Collect your /factory PR comments, or with -, your feedback on stdin.
+  feedback <job>         Collect your /factory PR comments.
+  feedback <job> - <owner|coordinator>
+                         Save feedback from stdin, recorded as coming from that source.
   reject <job> [reason]  Stop a job: close its PR and remove its factory labels.
   summary                Every job, its stage, and what it waits on.
+  findings <job>         Every review finding on a job: id, severity, label, who proved it, text.
+  label <job> <finding> <upheld|overturned> <source> <evidence>
+                         Record what showed a finding right or wrong. Source and evidence:
+                           owner "<your words>"
+                           commit <sha> <why>    its test failed before the fix, or it fixed
+                                                 the problem after the merge
+                           reviewer <round> <why>  the later round whose report withdrew it;
+                                                 overturned only
+                         A finding with no label is unproven, even when the builder acted on it.
+  outcome <job> <reverted|corrected> <number|sha> <why>
+                         Link a merged job to the later issue, PR or commit that undid or
+                         fixed its work.
 
 Exit codes: 0 done; 1 a negative answer (no work, a failed gate or lens, waiting on
 CI); 2 refused or failed, with the reason on stderr.
@@ -59,6 +76,12 @@ A job is the folder .factory/jobs/<issue>/ in the main checkout. Agents write:
 The spine writes the rest: stage, issue.md (GitHub text, quoted), feedback.md (your
 feedback, waiting for the next build round), log, and round-<n>/ with that round's
 feedback.md, checks.md and review-<lens>.md.
+
+.factory/jobs/ledger.tsv is the record of what happened to every job, one row per event,
+only ever appended to. Its columns: time, job, round, event (create, move, gate, review,
+finding, feedback, label, outcome), subject, result, source, head, model, versions, note.
+A move's round is the one the job is in after it. The model is the one the agent's profile
+or .factory/config names.
 EOF
 }
 
@@ -84,7 +107,7 @@ load() { # [checkout]: find the main checkout, even from a job worktree, and rea
   cd "$common/.." 2>/dev/null || die "cannot find the main checkout from $PWD"
   ROOT=$PWD JOBS=$PWD/.factory/jobs
   [ -f .factory/config ] || die "$ROOT has no .factory/config; run factory-setup first"
-  BASE=main CONCURRENCY=1 MAX_ROUNDS=3 AUTO_MERGE=off CI=required MERGE_METHOD=squash
+  BASE=main CONCURRENCY=1 MAX_ROUNDS=3 AUTO_MERGE=off CI=required MERGE_METHOD=squash INTAKE_MODEL=
   GATE_TIMEOUT=1800 PROTECTED='.factory/* .claude/hooks/* .claude/settings.json'
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'} line=${line%%#*}
@@ -100,6 +123,7 @@ load() { # [checkout]: find the main checkout, even from a job worktree, and rea
       merge_method) MERGE_METHOD=$value ;;
       gate_timeout) GATE_TIMEOUT=$value ;;
       protected) PROTECTED=$value ;;
+      intake_model) INTAKE_MODEL=$value ;;
     esac
   done < .factory/config
   [[ $BASE =~ ^[A-Za-z0-9._/-]+$ ]] || die "base in .factory/config must be a branch name"
@@ -184,6 +208,81 @@ check_intake() { # Risk and Surfaces are well formed
   done
 }
 
+# --- the ledger --------------------------------------------------------------------------
+
+versions() { # sets VERSIONS, and HUB to the ai-hub plugin's root
+  [ -z "$VERSIONS" ] || return 0
+  local factory hub claude=${AI_AGENT:-} market
+  if [ -d "$PLUGIN/../../.claude-plugin" ]; then # a checkout of the hub
+    HUB=$PLUGIN/../..
+    factory=$(git -C "$PLUGIN" describe --always --dirty --abbrev=12 --exclude='*' 2> /dev/null)
+    hub=$factory
+  else # an install: <plugins>/cache/<marketplace>/factory/<version>
+    factory=${PLUGIN##*/} market=${PLUGIN%/*/*}
+    HUB=$(awk -v k="\"ai-hub@${market##*/}\"" '
+      index($0, k) { f = 1 }
+      f && sub(/.*"installPath": *"/, "") { sub(/".*/, ""); print; exit }
+    ' "${market%/*/*}/installed_plugins.json" 2> /dev/null | tr -s '\\' '/')
+    hub=${HUB##*/}
+  fi
+  if [[ $claude =~ ^claude-code_([0-9]+)-([0-9]+)-([0-9]+) ]]; then
+    claude=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}
+  else
+    claude=unknown
+  fi
+  VERSIONS="factory=${factory:-unknown} ai-hub=${hub:-unknown} claude=$claude"
+}
+model_of() { # <agent>: the model it is set to run on
+  local f
+  if [ "$1" = factory-intake ] && [ -n "$INTAKE_MODEL" ]; then printf '%s' "$INTAKE_MODEL"; return 0; fi
+  versions
+  for f in "$PLUGIN/agents/$1.md" "$HUB/agents/$1.md"; do
+    [ -f "$f" ] && tr -d '\r' < "$f" | sed -n 's/^model:[[:space:]]*//p' | sed -n 1p && return 0
+  done
+  return 0
+}
+record() { # <event> <subject> <result> <source> <head> <model> <note>: append a row; - for nothing
+  local f=$JOBS/ledger.tsv note
+  versions
+  note=$(printf '%s' "$7" | tr -s ' \t\r\n' ' ')
+  [ -f "$f" ] || printf 'time\tjob\tround\tevent\tsubject\tresult\tsource\thead\tmodel\tversions\tnote\n' > "$f"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$N" "$(get round)" \
+    "$1" "$2" "$3" "${4:--}" "${5:--}" "${6:--}" "$VERSIONS" "${note:--}" >> "$f"
+}
+record_move() { # <from> <to> [note]: without a note, credit the agent whose stage it left
+  local agent="" note=${3:-}
+  if [ -z "$note" ]; then
+    case $1 in
+      intake) agent=factory-intake note="risk: $(risk); surfaces: $(surfaces)" ;;
+      spec) agent=factory-spec ;;
+      build) agent=implementer ;;
+      decide) agent=factory-approver note="triggers: $(field "$J/decision.md" Triggers)" ;;
+    esac
+  fi
+  record move "$1" "$2" "$agent" - "$([ -z "$agent" ] || model_of "$agent")" "$note"
+}
+job_findings() { # the job's findings: "<id> <severity> <label> <source> <text>", tab-separated
+  [ -f "$JOBS/ledger.tsv" ] || return 0
+  # A review run again in the same round replaces that round's findings and their labels.
+  awk -F '\t' -v OFS='\t' -v job="$N" '
+    $2 != job { next }
+    $4 == "create" { n = 0; split("", at) }
+    $4 == "review" { latest[$5 "-" $3] = NR }
+    $4 == "finding" {
+      if (!($5 in at)) ids[++n] = $5
+      at[$5] = NR; severity[$5] = $6; text[$5] = $11; label[$5] = "unproven"; source[$5] = "-"
+    }
+    $4 == "label" { label[$5] = $6; source[$5] = $7 }
+    END {
+      for (i = 1; i <= n; i++) {
+        id = ids[i]; review = id
+        sub(/\.[0-9]+$/, "", review)
+        if (at[id] > latest[review]) print id, severity[id], label[id], source[id], text[id]
+      }
+    }
+  ' "$JOBS/ledger.tsv"
+}
+
 put_result() { printf '%s %s\n' "$2" "$3" > "$R/result-$1"; } # <gate|lens> <pass|fail> <sha>
 result() {                                                    # <gate|lens>: sets RES and RES_SHA
   RES="" RES_SHA=""
@@ -206,7 +305,7 @@ lenses_pass() { # the gate and every required lens passed on one head; sets GATE
 }
 
 # open_round <build|gate>: start round n+1, archiving this round's build.md and
-# decision.md. The new round's feedback.md is stdin, plus your waiting feedback when the
+# decision.md. The new round's feedback.md is stdin, plus the waiting feedback when the
 # round is a build round.
 open_round() {
   local text next f
@@ -217,7 +316,7 @@ open_round() {
   done
   mkdir -p "$J/round-$next" || die "cannot create $J/round-$next"
   if [ "$1" = build ] && [ -s "$J/feedback.md" ]; then
-    text=$(printf '%s\n\n## Your feedback\n\n' "$text"; cat "$J/feedback.md")
+    text=$(printf '%s\n\n## Feedback\n\n' "$text"; cat "$J/feedback.md")
     rm -f "$J/feedback.md"
   fi
   if [ -n "$text" ]; then printf '# Round %s: what to change\n%s\n' "$next" "$text" > "$J/round-$next/feedback.md"; fi
@@ -350,12 +449,13 @@ ask_owner() { # <file>: post a question on the PR, or on the issue before there 
     post issue "$N" "needs you" "$1" > /dev/null || die "could not comment on #$N"
   fi
 }
-move() { # <to>: set the stage, and the label when it changes
+move() { # <to> [note]: set the stage, and the label when it changes
   local from
   from=$(stage)
   [ "$(label_of "$from")" = "$(label_of "$1")" ] || labels "$1"
   put stage "$1"
   jlog "$from -> $1"
+  record_move "$from" "$1" "${2:-}"
   say "#$N: $from -> $1"
 }
 write_issue() { # issue.md: the issue and the comments from its author and you, quoted
@@ -401,6 +501,7 @@ cmd_create() {
   if ! write_issue; then rm -rf "$J"; die "could not read #$N"; fi
   (labels intake) || { rm -rf "$J"; exit 2; }
   jlog "created"
+  record create - intake - - - "$title"
   say "#$N: job created in .factory/jobs/$N; next stage: intake"
 }
 
@@ -477,7 +578,7 @@ cmd_has_work() {
 cmd_advance() {
   [ $# -eq 2 ] || die "usage: factory advance <job> <stage>"
   job "$1"
-  local to=$2 from r id pr body want
+  local to=$2 from r id pr body want note=""
   getv from stage
   getv r round
   moves_from "$from"
@@ -573,11 +674,11 @@ cmd_advance() {
       put tries 1 ;;
     'ready>done' | 'needs-human>done' | 'ready>rejected' | 'needs-human>rejected')
       pr_state "$(get pr)"
-      if [ "$to" = done ]; then want=MERGED; else want=CLOSED; fi
+      if [ "$to" = done ]; then want=MERGED note="merged by the owner"; else want=CLOSED note="closed by the owner"; fi
       [ "$STATE" = "$want" ] || die "PR #$(get pr) is $STATE, not $want" ;;
     *) die "no rule for $from -> $to; this is a bug in factory" ;;
   esac
-  move "$to"
+  move "$to" "$note"
 }
 
 cmd_gate() {
@@ -613,6 +714,7 @@ cmd_gate() {
   if [ -n "$problem" ]; then
     printf 'Failed before the checks ran: %s.\n' "$problem" >> "$R/checks.md"
     put_result gate fail "${head:-unknown}"
+    record gate - fail - "${head:-}" - "$problem"
     say "#$N: gate failed: $problem"
     return 1
   fi
@@ -629,17 +731,34 @@ cmd_gate() {
   } >> "$R/checks.md"
   if [ "$rc" -eq 0 ]; then
     put_result gate pass "$head"
+    record gate - pass - "$head" - ""
     say "#$N: gate passed on $head"
   else
     put_result gate fail "$head"
+    record gate - fail - "$head" - "checks exited $rc"
     say "#$N: gate failed: checks exited $rc; see $R/checks.md"
     return 1
   fi
 }
 
+plain() { tr -d '\r*`' < "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; } # <report>: no emphasis or indents
+findings_in() { # <report>: one "<severity> <text>" line per finding, in either lens's format
+  plain "$1" |
+    sed -nE 's/^([-+]|[0-9]+[.)])?[[:space:]]*\[(blocker|should-fix|nit|critical|high|medium|low)\][[:space:]]*/\2 /p'
+}
+record_review() { # <lens> <pass|fail> <sha>: the review and each finding, numbered <lens>-<round>.<k>
+  local severity text k=0 agent model
+  agent=$(lens_agent "$1") model=$(model_of "$(lens_agent "$1")")
+  record review "$1" "$2" "$agent" "$3" "$model" ""
+  while read -r severity text; do
+    [ -n "$severity" ] || continue
+    k=$((k + 1))
+    record finding "$1-${R##*-}.$k" "$severity" "$agent" "$3" "$model" "$text"
+  done <<< "$(findings_in "$R/review-$1.md")"
+}
 lens_passes() { # <lens> <report>: the report has a clean verdict and no findings
   local clean
-  clean=$(tr -d '\r*`' < "$2" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+  clean=$(plain "$2")
   case $1 in
     code) grep -qx 'LGTM' <<< "$clean" &&
       ! grep -Eq '^([-+]|[0-9]+[.)])?[[:space:]]*\[(blocker|should-fix|nit)\]' <<< "$clean" ;;
@@ -664,9 +783,11 @@ cmd_review() {
   [ -s "$R/review-$lens.md" ] || { rm -f "$R/review-$lens.md"; die "no report on stdin"; }
   if lens_passes "$lens" "$R/review-$lens.md"; then
     put_result "$lens" pass "$sha"
+    record_review "$lens" pass "$sha"
     say "#$N: $(lens_agent "$lens") passed on $sha"
   else
     put_result "$lens" fail "$sha"
+    record_review "$lens" fail "$sha"
     say "#$N: $(lens_agent "$lens") has findings; see $R/review-$lens.md"
     return 1
   fi
@@ -680,7 +801,7 @@ to_ready() { # <why>: hand the PR to you to merge
   printf 'Ready for you to merge. Not merged automatically: %s.\n' "$1" > "$J/.ready.md"
   post pr "$pr" "ready for you" "$J/.ready.md" > /dev/null || die "could not comment on PR #$pr"
   rm -f "$J/.ready.md"
-  move ready
+  move ready "$1"
 }
 
 cmd_merge() {
@@ -693,7 +814,7 @@ cmd_merge() {
     die "could not read PR #$pr"
   read -r state head mergeable <<< "$info"
   case $state in
-    MERGED) move done; return 0 ;;
+    MERGED) move done "merged by the owner"; return 0 ;;
     CLOSED) die "PR #$pr is closed; stop the job with: factory reject $N" ;;
   esac
 
@@ -771,25 +892,26 @@ cmd_merge() {
   gh pr ready "$pr" > /dev/null 2>&1 || true
   if err=$(gh pr merge "$pr" "--$MERGE_METHOD" --match-head-commit "$head" 2>&1); then
     printf '\n## Merge\n\nMerged automatically at %s.\n' "$head" >> "$J/decision.md"
-    move done
+    move done "merged automatically"
   else
     to_ready "GitHub refused the merge: $(printf '%s' "$err" | head -n1)"
   fi
 }
 
 cmd_feedback() {
-  [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: factory feedback <job> [-]"
+  [ $# -eq 1 ] || { [ $# -eq 3 ] && [ "$2" = - ]; } || die "usage: factory feedback <job> [- <owner|coordinator>]"
   job "$1"
   case $(stage) in done | rejected) die "#$N is $(stage)" ;; esac
   local text
-  if [ "${2:-}" = - ]; then
+  if [ $# -eq 3 ]; then
+    case $3 in owner | coordinator) ;; *) die "feedback comes from owner or coordinator, not '$3'" ;; esac
     text=$(tr -d '\r')
     [ -n "$text" ] || die "no feedback on stdin"
-    printf '### From the chat\n\n%s\n\n' "$text" >> "$J/feedback.md"
-    say "#$N: saved your feedback for the next build round"
+    printf '### From the %s, in the chat\n\n%s\n\n' "$3" "$text" >> "$J/feedback.md"
+    record feedback chat - "$3" - - "$text"
+    say "#$N: saved the $3's feedback for the next build round"
     return 0
   fi
-  [ -z "${2:-}" ] || die "usage: factory feedback <job> [-]"
   collect_comments
   [ "$COLLECTED" -gt 0 ] || { say "#$N: no new /factory comments from you on #$TALK"; return 1; }
   say "#$N: saved $COLLECTED comment(s) for the next build round"
@@ -802,10 +924,63 @@ collect_comments() { # append your new /factory comments to feedback.md; sets CO
   for id in $IDS; do
     text=$(gh api "repos/{owner}/{repo}/issues/comments/$id" --jq .body) || die "could not read comment $id"
     text=$(printf '%s' "$text" | tr -d '\r' | sed '1s|^/factory[[:space:]]*||')
-    printf '### Comment %s on #%s\n\n%s\n\n' "$id" "$TALK" "$text" >> "$J/feedback.md"
+    printf '### From the owner, in comment %s on #%s\n\n%s\n\n' "$id" "$TALK" "$text" >> "$J/feedback.md"
+    record feedback "comment-$id" - owner - - "$text"
     put feedback-seen "$id"
     COLLECTED=$((COLLECTED + 1))
   done
+}
+
+commit_sha() { # <sha>: sets SHA to the commit's full id
+  SHA=$(git rev-parse -q --verify "$1^{commit}" 2> /dev/null) || die "no commit $1 here; fetch it first"
+}
+
+cmd_findings() {
+  [ $# -eq 1 ] || die "usage: factory findings <job>"
+  job "$1"
+  local list
+  list=$(job_findings)
+  [ -n "$list" ] || { say "#$N: no findings"; return 1; }
+  say "$list"
+}
+
+cmd_label() {
+  [ $# -ge 5 ] || die "usage: factory label <job> <finding> <upheld|overturned> <owner|commit|reviewer> <evidence>"
+  job "$1"
+  local id=$2 label=$3 source=$4 lens=${2%%-*} from=${2##*-} head="" round
+  shift 4
+  case $label in upheld | overturned) ;; *) die "a label is upheld or overturned, not '$label'" ;; esac
+  grep -Fqx -- "$id" <<< "$(job_findings | cut -f1)" || die "#$N has no finding $id; see: factory findings $N"
+  case $source in
+    owner) ;;
+    commit)
+      [ $# -ge 2 ] || die "give the commit, then why it proves the label"
+      commit_sha "$1"
+      head=$SHA ;;
+    reviewer)
+      [ "$label" = overturned ] || die "a reviewer can withdraw its own finding, not uphold it"
+      [ $# -ge 2 ] || die "give the round whose report withdrew it, then why"
+      from=${from%%.*} round=$1
+      is_num "$round" && [ "$round" -gt "$from" ] && [ -f "$J/round-$round/review-$lens.md" ] ||
+        die "#$N has no $lens review in a round after $from called '$round'" ;;
+    *) die "the source is owner, commit or reviewer, not '$source'" ;;
+  esac
+  [[ $* =~ [^[:space:]] ]] || die "give the evidence for the label"
+  record label "$id" "$label" "$source" "$head" - "$*"
+  say "#$N: $id is $label"
+}
+
+cmd_outcome() {
+  [ $# -ge 4 ] || die "usage: factory outcome <job> <reverted|corrected> <number|sha> <why>"
+  job "$1"
+  local what=$2 ref=${3#\#} head=""
+  shift 3
+  case $what in reverted | corrected) ;; *) die "an outcome is reverted or corrected, not '$what'" ;; esac
+  [ "$(stage)" = done ] || die "#$N is in $(stage); only a merged job has an outcome"
+  if is_num "$ref"; then ref="#$ref"; else commit_sha "$ref"; head=$SHA ref=$SHA; fi
+  [[ $* =~ [^[:space:]] ]] || die "say what was wrong"
+  record outcome "$ref" "$what" - "$head" - "$*"
+  say "#$N: $what by $ref"
 }
 
 cmd_reject() {
@@ -822,7 +997,7 @@ cmd_reject() {
   printf 'The factory stopped work on this issue: %s.\n' "$reason" > "$J/.reject.md"
   post issue "$N" "stopped" "$J/.reject.md" > /dev/null || die "could not comment on #$N"
   rm -f "$J/.reject.md"
-  move rejected
+  move rejected "stopped: $reason"
 }
 
 waits_on() {
@@ -860,7 +1035,7 @@ cmd=${1:-help}
 case $cmd in
   help | -h | --help) usage ;;
   has-work) cmd_has_work "$@" ;;
-  queue | create | advance | gate | review | merge | feedback | reject | summary)
+  queue | create | advance | gate | review | merge | feedback | reject | summary | findings | label | outcome)
     load
     "cmd_${cmd//-/_}" "$@" ;;
   *) die "unknown command: $cmd (see: factory help)" ;;

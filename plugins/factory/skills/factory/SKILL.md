@@ -20,8 +20,9 @@ The request is `$ARGUMENTS`; empty means `run`.
 |---|---|
 | `run` | Run `factory has-work .` and work each job it lists. Then run `factory queue`, which prints the issues that fit under the concurrency limit now, and for each one run `factory create <n>` and work that job. |
 | `run <n>` | Work job `<n>`, running `factory create <n>` first when it has no job folder. |
-| `feedback <n> <text>` | Write the text to a file and run `factory feedback <n> - < <file>`. In `ready` or `needs-human`, run `factory advance <n> build` and work the job. In any other stage the feedback waits for the next build round, and `factory merge` opens one before anything merges. |
+| `feedback <n> <text>` | Write the user's words, exactly as given, to a file and run `factory feedback <n> - owner < <file>`. Save anything you add, such as your reading of what they mean for this PR, separately with `- coordinator`. In `ready` or `needs-human`, run `factory advance <n> build` and work the job. In any other stage the feedback waits for the next build round, and `factory merge` opens one before anything merges. |
 | `reject <n> [reason]` | Run `factory reject <n> <reason>`, then clean up as in the `done` row below. |
+| the user says a finding was right or wrong, or that merged work was | Record it; see [Outcomes](#outcomes). |
 | `status`, or a question | Run `factory summary` and answer from it and the job folders. |
 
 When the spine says the repo has no `.factory/config`, tell the user to run `/factory-setup` and stop.
@@ -42,7 +43,7 @@ Read the job's `stage` file and do that stage's row. After each move, carry on w
 | `decide` | Start the `factory:factory-approver` agent on the job folder. Save its answer as `decision.md`. | APPROVE: `advance merge`, then `factory merge <n>`. ESCALATE: `advance needs-human`. |
 | `merge` | `factory merge <n>`. | Exit 0: carry on with the stage it moved to. Exit 1: it waits on CI or GitHub. |
 | `ready`, `needs-human` | Waits on the owner. | PR merged: `advance done`. PR closed: `advance rejected`. Feedback: `factory feedback <n>` (exit 1 just means nothing new on GitHub), then `advance build`. |
-| `done`, `rejected` | Clean up: `git worktree remove <worktree>`. In `done`, also run `git branch -D <branch>`; in `rejected`, keep the branch and name it in the report. | Nothing. Report anything git refuses. |
+| `done`, `rejected` | Label the job's findings (see [Outcomes](#outcomes)), then clean up: `git worktree remove <worktree>`. In `done`, also run `git branch -D <branch>`; in `rejected`, keep the branch and name it in the report. | Nothing. Report anything git refuses. |
 
 `advance` is short for `factory advance <n> <stage>`. **Save an agent's answer** by writing its final message, exactly as returned, to the named file in the job folder; the spine judges it from there. When `advance build` refuses because the job has used its build rounds, write `escalation.md`: what failed in each round, your best guess at why, and one question for the owner. Then run `advance needs-human`.
 
@@ -66,6 +67,15 @@ Find the job's worktree (`git worktree list`, the one on `branch`). Start the le
 - `ai-hub:security-reviewer`, when `intake.md`'s `Surfaces` include `security`. Use the same prompt without the spec sentences.
 
 For each report, write it unchanged to `<job folder>/lens.md` and run `factory review <n> <code|security> < <job folder>/lens.md`. The spine saves it as `review-<lens>.md` and records the result: exit 0 passed, 1 failed.
+
+## Outcomes
+
+The spine keeps a **ledger** of every job in `.factory/jobs/ledger.tsv`. It is how the factory later learns which agents and prompts to change, so it holds what happened, not what an agent claimed. A review finding starts **unproven** and stays so until something outside the review settles it. The builder acting on a finding settles nothing: it acts on wrong ones too.
+
+- **Label findings.** `factory findings <n>` lists them with their ids. Run `factory label <n> <finding> <upheld|overturned> <source> <evidence>` when the owner's words settle one, when a commit does (its test failed before the fix, or it fixed the problem after the merge), or when a later review withdraws it. `factory help` gives each source's evidence. Leave the rest unproven.
+- **Link corrections.** When feedback, an issue or a revert undoes or fixes work that an earlier job merged, run `factory outcome <that job> <reverted|corrected> <PR, issue or commit> <why>`. Then label the findings in that job that it settles.
+
+Quote the owner exactly, and use `owner` only for words they wrote.
 
 ## Rules
 

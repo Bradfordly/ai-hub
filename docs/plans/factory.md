@@ -23,6 +23,7 @@ Settled on 2026-12-17. It began as Phase 3 of the [archived Orca plan](../archiv
 | Concurrency | At most 2 jobs at once, starting at 1. |
 | Models | Builder, intake, spec and approver run on Opus, with Fable as a per-repo setting for intake. `code-reviewer` runs on Sonnet; `security-reviewer` runs only when intake flags a security surface. |
 | Job tracking | GitHub labels on the issue show each job's state: `factory:in-progress`, `factory:needs-info`, `factory:needs-design`, `factory:needs-human` and `factory:ready`. `factory summary` lists every job and what waits on you. |
+| Outcomes | The spine appends every move, gate, review, finding and piece of feedback to `.factory/jobs/ledger.tsv`. A finding is unproven until the owner, a commit or a later review settles it ([ADR 0007](../adr/0007-the-factory-learns-from-outcomes.md)). |
 | Feedback | In the repo's chat, or as a PR comment of yours that starts with `/factory`. The next run picks it up. Comments from anyone else are information only. |
 
 ## How a job runs
@@ -114,7 +115,8 @@ Each phase ships as its own PR.
 1. Write `factory` in portable bash. The commands are:
    - `has-work`, `queue`, `create <issue>`;
    - `advance <job> <stage>`, `gate <job>`, `review <job> <lens>`;
-   - `merge <job>`, `feedback <job>`, `reject <job>`, `summary`.
+   - `merge <job>`, `feedback <job>`, `reject <job>`, `summary`;
+   - `findings <job>`, `label <job>`, `outcome <job>` (added 2026-12-25; see ADR 0007).
 2. Encode the legal stage moves in one table at the top of the script.
 3. Each `advance` checks the files that justify the move, and applies that move's labels and comments.
 4. `has-work <checkout>` takes the repo path explicitly, so it can run from outside the repo. It exits 0 only when there is something to do: a labeled issue with no job, or a job that can move on (see [How the factory starts](#how-the-factory-starts)).

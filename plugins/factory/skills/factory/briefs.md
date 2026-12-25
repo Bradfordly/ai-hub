@@ -18,7 +18,7 @@ You are the factory's builder for issue #<n>, "<title>". Work in the worktree <w
 ## Builder, later rounds
 
 ```
-Round <r> for issue #<n>. Read <job folder>/round-<r>/feedback.md: the failed gate, the review findings, the merge conflict or the owner's feedback to act on. Fix the branch in <worktree>, push, update the evidence rows the fixes touch, and rewrite <job folder>/build.md. Report as in round 1.
+Round <r> for issue #<n>. Read <job folder>/round-<r>/feedback.md: the failed gate, the review findings, the merge conflict or the feedback to act on. Feedback names who gave it; where the owner's words and anything else disagree, follow the owner. Fix the branch in <worktree>, push, update the evidence rows the fixes touch, and rewrite <job folder>/build.md. Report as in round 1.
 ```
 
 ## Designer
