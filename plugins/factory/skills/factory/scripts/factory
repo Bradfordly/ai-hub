@@ -768,7 +768,7 @@ record_review() { # <lens> <pass|fail> <sha>: the review and each finding, numbe
 }
 lens_passes() { # <lens> <report>: the report has a clean verdict and no findings
   local clean
-  clean=$(plain "$2")
+  clean=$(plain "$2" | sed -E 's/^[Vv]erdict:[[:space:]]*//') # a reviewer may label its verdict line
   case $1 in
     code) grep -qx 'LGTM' <<< "$clean" &&
       ! grep -Eq '^([-+]|[0-9]+[.)])?[[:space:]]*\[(blocker|should-fix|nit)\]' <<< "$clean" ;;
