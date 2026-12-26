@@ -941,6 +941,22 @@ lane_review() {
   reviewing
   feed 1 $'high CWE-89 app.txt:1 - injection.\n\nFINDINGS: 0 critical, 1 high, 0 medium, 0 low' fx review 12 security
 
+  begin "review: a labelled verdict passes either lens"
+  reviewing
+  feed 0 $'No findings.\n\n**Verdict:** LGTM' fx review 12 code
+  file_is 12/round-1/result-code "pass $sha12"
+  feed 0 $'**Findings:** none.\n\n**Verdict:** NO FINDINGS' fx review 12 security
+  file_is 12/round-1/result-security "pass $sha12"
+
+  begin "review: a labelled FINDINGS verdict fails the security lens"
+  reviewing
+  feed 1 $'NO FINDINGS\n\n**Verdict:** FINDINGS: 0 critical, 1 high, 0 medium, 0 low' fx review 12 security
+  file_is 12/round-1/result-security "fail $sha12"
+
+  begin "review: a qualified verdict fails the security lens"
+  reviewing
+  feed 1 '**Verdict:** NO FINDINGS in the code, but one in CI' fx review 12 security
+
   local ask
   for ask in 'Security review needed: app.txt:1 – reads a user path' '- **Security review needed:** `app.txt:1` – reads a user path' \
     'Security review needed: none of the callers check the token'; do
