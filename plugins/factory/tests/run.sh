@@ -21,7 +21,8 @@ mkdir -p "$work/bin"
 cat > "$work/bin/gh" << 'STUB'
 #!/usr/bin/env bash
 # Logs each call to $FAKE_GH/calls (a --body-file's text follows on "| " lines) and prints
-# $FAKE_GH/<key>, the key being the arguments without --jq, --paginate and --body-file.
+# $FAKE_GH/<key>, the key being the arguments without --jq, --paginate and --body-file, and
+# with a GraphQL query cut to its name.
 # <key>.rc sets the exit code and <key>.err the stderr. A comment with no canned output
 # prints a comment URL with the next id from 1001.
 # Builtins only, because process starts are slow on Windows.
@@ -32,6 +33,7 @@ while [ $# -gt 0 ]; do
     --jq) shift 2 ;;
     --paginate) shift ;;
     --body-file) body=$2; shift 2 ;;
+    query=*) q=${1#* }; args+=("${q%%(*}"); shift ;; # a GraphQL query, by its operation name
     *) args+=("$1"); shift ;;
   esac
 done
@@ -163,6 +165,7 @@ CHECKS34='pr checks 34 --json bucket'
 HEAD34='pr view 34 --json headRefOid'
 STATE34='pr view 34 --json state,headRefOid,mergeable'
 BODY34='pr view 34 --json baseRefName,body'
+THREADS34='api graphql -F owner={owner} -F repo={repo} -F pr=34 -f Threads'
 fresh() { # [config lines...]: no jobs, no canned output, and base=main plus these lines
   rm -rf "$FAKE_GH" "$jobs"
   mkdir -p "$FAKE_GH"
@@ -192,6 +195,12 @@ lines() { # <job file> <line>...
   printf '%s\n' "$@" > "$f"
 }
 accepted() { lines "$1/intake.md" 'Decision: ACCEPT' "Risk: ${2:-low}" "Surfaces: ${3:-none}"; }
+threads() { # threads <id>...: open claude-review threads on PR 34, as the spine's jq prints them
+  local id
+  for id in "$@"; do
+    printf '## %s\n\n`app.txt` line 1, https://github.com/o/r/pull/34#%s\n\nComment by github-actions:\n\n> Nit about %s.\n\n' "$id" "$id" "$id"
+  done | fake "$THREADS34"
+}
 comments() { fake "api repos/{owner}/{repo}/issues/$1/comments"; } # comments <n> <<< '<id> <login> <true|false>'
 
 # --- create -----------------------------------------------------------------------------
@@ -415,7 +424,7 @@ lane_legal() {
   called '| Should the API change shape?'
   called 'issue edit 12 --add-label factory:needs-human'
 
-  for from in build gate review merge; do
+  for from in build gate review merge triage; do
     begin "advance $from -> needs-human posts escalation.md"
     fresh
     job 12 "$from" round=1 pr=34
@@ -610,6 +619,12 @@ lane_refusals() {
   run 2 fx advance 12 done
   has 'only factory merge'
 
+  begin "advance refuses to move a job out of triage: only factory triage does"
+  fresh
+  job 12 triage
+  run 2 fx advance 12 merge
+  has 'only factory triage'
+
 }
 
 # --- advance: every illegal move ----------------------------------------------------------
@@ -617,10 +632,10 @@ lane_illegal() {
   legal=' intake>spec intake>needs-info intake>design intake>rejected needs-info>intake
     design>spec design>rejected spec>build build>gate build>needs-human gate>review gate>build
     gate>needs-human review>decide review>build review>needs-human decide>merge
-    decide>needs-human merge>needs-human ready>done ready>build ready>rejected
+    decide>needs-human merge>needs-human triage>needs-human ready>triage ready>done ready>build ready>rejected
     needs-human>done needs-human>build needs-human>rejected '
   legal=$(printf '%s' "$legal" | tr -s ' \n' '  ')
-  stages='intake needs-info design spec build gate review decide merge ready needs-human done rejected'
+  stages='intake needs-info design spec build gate review decide merge triage ready needs-human done rejected'
   begin "advance refuses every illegal move"
   fresh
   moves=0
@@ -750,6 +765,21 @@ lane_has_work() {
   comments 34 <<< $'2001 mallory false\n2002 owner true'
   run 0 hw
   has '#12: your /factory feedback on #34'
+
+  begin "has-work: open review comments on a ready PR"
+  fresh
+  job 12 ready pr=34
+  fake 'pr view 34 --json state' <<< OPEN
+  threads PRRT_a
+  run 0 hw
+  has '#12: open review comments on PR #34'
+
+  begin "has-work: open review comments don't reopen a question you haven't answered"
+  fresh
+  job 12 needs-human pr=34
+  fake 'pr view 34 --json state' <<< OPEN
+  threads PRRT_a
+  run 1 hw
 
   begin "has-work: ignores /factory comments from anyone else"
   fresh
@@ -1252,6 +1282,132 @@ lane_merge_sync() {
 
 }
 
+# --- triage -----------------------------------------------------------------------------
+triaging() { # <id>...: job 12 in triage, with these comments open on PR 34
+  merging
+  threads "$@"
+  fake 'pr view 34 --json state' <<< OPEN
+  run 0 fx merge 12
+}
+reply() { printf 'api graphql -f thread=%s -f body=**Factory:** %s -f Reply' "$1" "$2"; }
+resolve() { printf 'api graphql -f thread=%s -f Resolve' "$1"; }
+
+lane_triage() {
+  for auto in low off; do
+    begin "triage: open review comments come before the merge or the handover (auto_merge=$auto)"
+    merging auto_merge=$auto
+    threads PRRT_a PRRT_b
+    run 0 fx merge 12
+    stage_is 12 triage
+    file_has 12/round-1/comments.md '> Nit about PRRT_b.'
+    not_called 'pr merge'
+    not_called 'pr ready'
+  done
+
+  begin "triage: a PR you will merge waits for the CI that posts the comments"
+  merging auto_merge=off
+  fake "$CHECKS34" <<< $'pass\npending'
+  fake_rc "$CHECKS34" 8
+  run 1 fx merge 12
+  stage_is 12 merge
+  not_called Threads
+
+  begin "triage: merge stops when it can't read the comments"
+  merging
+  fake_rc "$THREADS34" 1
+  run 2 fx merge 12
+  stage_is 12 merge
+  not_called 'pr merge'
+
+  begin "triage: replies to and resolves nitpicks, then the merge goes ahead"
+  triaging PRRT_a PRRT_b
+  feed 0 $'PRRT_a RESOLVE Style only: `x` is set first.\n- **PRRT_b** RESOLVE: Fixed in abc1234, no need for @claude.' fx triage 12
+  stage_is 12 merge
+  called "$(reply PRRT_a 'Style only: `x` is set first.')"
+  called "$(resolve PRRT_a)"
+  called "$(reply PRRT_b 'Fixed in abc1234, no need for claude.')"
+  called "$(resolve PRRT_b)"
+  row "comment PRRT_a resolve factory-triage $sha12 opus * Style only*"
+  threads
+  run 0 fx merge 12
+  stage_is 12 done
+
+  begin "triage: a real comment opens a build round, and a question waits for it"
+  triaging PRRT_a PRRT_b PRRT_c
+  feed 0 $'PRRT_a FIX Throw when app is unset.\nPRRT_b RESOLVE Style only.\nPRRT_c ASK Keep the flag?' fx triage 12
+  stage_is 12 build
+  file_is 12/round 2
+  file_is 12/tries 2
+  file_has 12/round-2/feedback.md '> Nit about PRRT_a.'
+  file_has 12/round-2/feedback.md '**To do:** Throw when app is unset.'
+  file_lacks 12/round-2/feedback.md 'PRRT_c'
+  called "$(resolve PRRT_b)"
+  not_called "$(resolve PRRT_a)"
+  not_called "$(resolve PRRT_c)"
+  not_called 'pr comment'
+
+  begin "triage: asks you about a comment it is unsure of, and leaves it open"
+  triaging PRRT_a
+  feed 0 'PRRT_a ASK Keep the flag? I recommend yes.' fx triage 12
+  stage_is 12 needs-human
+  called 'pr comment 34'
+  called '| - `app.txt` line 1, https://github.com/o/r/pull/34#PRRT_a: Keep the flag? I recommend yes.'
+  not_called Resolve
+
+  begin "triage: a fix with no build rounds left goes to you"
+  triaging PRRT_a
+  lines 12/tries 3
+  feed 0 'PRRT_a FIX Throw when app is unset.' fx triage 12
+  stage_is 12 needs-human
+  called '| The job has used its 3 build rounds'
+  not_called Resolve
+
+  begin "triage: refuses a triage that skips, repeats or invents a comment"
+  triaging PRRT_a PRRT_b
+  feed 2 'PRRT_a RESOLVE Style only.' fx triage 12
+  has 'one line for PRRT_b'
+  feed 2 $'PRRT_a RESOLVE Style only.\nPRRT_a FIX Do it.\nPRRT_b FIX Do it.' fx triage 12
+  has 'one line for PRRT_a'
+  feed 2 $'PRRT_a FIX Do it.\nPRRT_b FIX Do it.\nPRRT_z RESOLVE Style only.' fx triage 12
+  has 'names PRRT_z'
+  stage_is 12 triage
+  not_called Reply
+
+  begin "triage: refuses when the comments changed since it read them"
+  triaging PRRT_a
+  threads PRRT_a PRRT_b
+  feed 2 'PRRT_a RESOLVE Style only.' fx triage 12
+  has 'triage #12 again'
+  file_has 12/round-1/comments.md PRRT_b
+  stage_is 12 triage
+  not_called Reply
+
+  begin "triage: carries on when you resolved the comments yourself"
+  triaging PRRT_a
+  threads
+  feed 0 'PRRT_a FIX Do it.' fx triage 12
+  stage_is 12 merge
+  not_called Reply
+
+  begin "triage: stops, still in triage, when GitHub won't resolve a comment"
+  triaging PRRT_a
+  fake_rc "$(resolve PRRT_a)" 1
+  feed 2 'PRRT_a RESOLVE Style only.' fx triage 12
+  stage_is 12 triage
+
+  begin "advance ready -> triage for comments on a PR that waits on you"
+  fresh
+  job 12 ready pr=34 round=1
+  fake 'pr view 34 --json state' <<< OPEN
+  run 2 fx advance 12 triage
+  has 'no open review comments'
+  threads PRRT_a
+  run 0 fx advance 12 triage
+  stage_is 12 triage
+  file_has 12/round-1/comments.md PRRT_a
+
+}
+
 # --- the ledger -------------------------------------------------------------------------
 lane_ledger() {
   begin "ledger: a move credits the agent whose stage it leaves"
@@ -1429,7 +1585,7 @@ lane_reject() {
 }
 
 # --- run the lanes in parallel, then report in order --------------------------------------
-lanes='create queue legal refusals illegal has_work feedback gate review merge merge_sync ledger reject'
+lanes='create queue legal refusals illegal has_work feedback gate review merge merge_sync triage ledger reject'
 pids=""
 for lane in $lanes; do
   (
