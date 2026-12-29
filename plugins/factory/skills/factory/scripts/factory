@@ -11,8 +11,9 @@ PLUGIN=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd) # the factory plug
 VERSIONS=""                                                   # set by versions
 
 # The legal moves. `factory advance <job> <to>` makes each one after checking the files
-# that justify it. Only `factory merge` moves a job out of merge (to MERGE_MOVES), and
-# `factory reject` stops any job that is not done or rejected.
+# that justify it. Only `factory merge` moves a job out of merge (to MERGE_MOVES), only
+# `factory triage` moves one out of triage (to TRIAGE_MOVES), and `factory reject` stops any
+# job that is not done or rejected. The exception is an escalation, which advance makes.
 MOVES='
 intake: spec needs-info design rejected
 needs-info: intake
@@ -23,11 +24,13 @@ gate: review build needs-human
 review: decide build needs-human
 decide: merge needs-human
 merge: needs-human
-ready: done build rejected
+triage: needs-human
+ready: triage done build rejected
 needs-human: done build rejected
 '
-MERGE_MOVES='done ready gate build needs-human'
-ACTIVE='intake spec build gate review decide merge' # stages that count toward concurrency
+MERGE_MOVES='triage done ready gate build needs-human'
+TRIAGE_MOVES='merge build needs-human'
+ACTIVE='intake spec build gate review decide merge triage' # stages that count toward concurrency
 STATUS_LABELS='factory:in-progress factory:needs-info factory:needs-design factory:needs-human factory:ready'
 
 usage() {
@@ -41,6 +44,10 @@ usage: factory <command> [args]
   gate <job>             Run the main checkout's .factory/checks.sh in the job's worktree.
   review <job> <lens>    Save a lens report from stdin; record pass or fail. Lens: code, security.
   merge <job>            Merge when every auto-merge condition holds, else hand the PR to you.
+                         Open claude-review comments on the PR go to triage first.
+  triage <job>           Act on a comment triage from stdin: answer and resolve the RESOLVE
+                         comments, then send the FIX ones to a build round, or the ASK ones
+                         to you, or go back to merge.
   feedback <job>         Collect your /factory PR comments.
   feedback <job> - <owner|coordinator>
                          Save feedback from stdin, recorded as coming from that source.
@@ -74,15 +81,20 @@ A job is the folder .factory/jobs/<issue>/ in the main checkout. Agents write:
   decision.md    Decision: APPROVE or ESCALATE
                  Triggers: none and nothing else, or what the change touches
   escalation.md  the question for the owner, to move to needs-human from build,
-                 gate, review or merge
+                 gate, review, merge or triage
 The spine writes the rest: stage, issue.md (GitHub text, quoted), feedback.md (your
 feedback, waiting for the next build round), log, and round-<n>/ with that round's
-feedback.md, checks.md and review-<lens>.md. When code-reviewer writes "Security review
+feedback.md, checks.md, review-<lens>.md, and comments.md (the open claude-review comments
+on the PR, quoted). A triage of comments.md has one line for each "## <id>" in it:
+  <id> FIX <what to change>
+  <id> RESOLVE <the reply to post>
+  <id> ASK <the question for the owner>
+The spine saves it as triage.md, beside comments.md. When code-reviewer writes "Security review
 needed: ...", it adds security-asked, and the job needs the security lens from then on.
 
 .factory/jobs/ledger.tsv is the record of what happened to every job, one row per event,
 only ever appended to. Its columns: time, job, round, event (create, move, gate, review,
-finding, feedback, label, outcome), subject, result, source, head, model, versions, note.
+finding, comment, feedback, label, outcome), subject, result, source, head, model, versions, note.
 A move's round is the one the job is in after it. The model is the one the agent's profile
 or .factory/config names.
 EOF
@@ -392,6 +404,42 @@ ci_state() { # <pr>: sets CI_STATE to passed, failed, pending or none
     *) CI_STATE=passed ;;
   esac
 }
+# open_threads <pr>: sets THREADS to the PR's unresolved claude-review threads, as the text of
+# comments.md. claude-code-action posts as one of two bots, depending on its token. A thread
+# that anyone but you has joined is left out, so it stays open for you.
+open_threads() {
+  local query jq
+  need_owner
+  # shellcheck disable=SC2016 # GraphQL variables
+  query='query Threads($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
+    repository(owner: $owner, name: $repo) { pullRequest(number: $pr) {
+      reviewThreads(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id isResolved path line
+          comments(first: 100) { nodes { url body author { __typename login } } } } } } } }'
+  jq='def reviewer: .author | .__typename == "Bot" and (.login | IN("github-actions", "claude"));
+    .data.repository.pullRequest.reviewThreads.nodes[]
+    | select((.isResolved | not) and (.comments.nodes[0] | reviewer))
+    | select(all(.comments.nodes[]; reviewer or .author.login == "'$OWNER'"))
+    | "## \(.id)\n\n`\(.path)`\(if .line then " line \(.line)" else "" end), \(.comments.nodes[0].url)\n"
+      + ([.comments.nodes[] | "\nComment by \(.author.login):\n\n"
+          + (.body | split("\n") | map("> " + .) | join("\n")) + "\n"] | join(""))'
+  THREADS=$(gh api graphql --paginate -F owner='{owner}' -F repo='{repo}' -F pr="$1" -f query="$query" --jq "$jq") ||
+    die "could not read the review comments on PR #$1"
+  THREADS=${THREADS//$'\r'/}
+}
+save_threads() { mkdir -p "$R" && printf '%s\n' "$THREADS" > "$R/comments.md" || die "cannot write $R/comments.md"; }
+thread_text() { awk -v h="## $1" '$0 == h { f = 1; next } /^## / { f = 0 } f' "$R/comments.md"; } # <id>
+resolve_thread() { # <id> <reply>
+  # shellcheck disable=SC2016 # GraphQL variables
+  gh api graphql -f thread="$1" -f body="**Factory:** $2" -f query='mutation Reply($thread: ID!, $body: String!) {
+    addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $thread, body: $body}) { clientMutationId } }' > /dev/null ||
+    die "could not reply to review comment $1"
+  # shellcheck disable=SC2016 # GraphQL variables
+  gh api graphql -f thread="$1" -f query='mutation Resolve($thread: ID!) {
+    resolveReviewThread(input: {threadId: $thread}) { clientMutationId } }' > /dev/null ||
+    die "could not resolve review comment $1"
+}
 waiting_issues() { # sets WAITING: open issues labeled factory with no job, oldest first
   local list n
   list=$(gh issue list --label factory --state open --limit 200 --json number --jq '.[].number') ||
@@ -517,7 +565,7 @@ job_work() { # sets WORK to why the current job can move on, or nothing
     merge | ready | needs-human) [ -s "$J/feedback.md" ] && WORK="your feedback is waiting" && return 0 ;;
   esac
   case $(stage) in
-    intake | spec | build | gate | review | decide) WORK="resume $(stage)" ;;
+    intake | spec | build | gate | review | decide | triage) WORK="resume $(stage)" ;;
     merge)
       if [ "$CI" = none ]; then WORK="resume merge"; else
         ci_state "$(get pr)"
@@ -541,7 +589,11 @@ job_work() { # sets WORK to why the current job can move on, or nothing
         esac
       fi
       feedback_ids "$TALK" "$(get feedback-seen)"
-      if [ -n "$IDS" ]; then WORK="your /factory feedback on #$TALK"; fi ;;
+      if [ -n "$IDS" ]; then WORK="your /factory feedback on #$TALK" && return 0; fi
+      if [ "$(stage)" = ready ]; then
+        open_threads "$TALK"
+        if [ -n "$THREADS" ]; then WORK="open review comments on PR #$TALK"; fi
+      fi ;;
   esac
 }
 
@@ -580,6 +632,7 @@ cmd_advance() {
   moves_from "$from"
   if ! has_word "$LEGAL" "$to"; then
     [ "$from" = merge ] && has_word "$MERGE_MOVES" "$to" && die "only factory merge moves #$N from merge to $to"
+    [ "$from" = triage ] && has_word "$TRIAGE_MOVES" "$to" && die "only factory triage moves #$N from triage to $to"
     die "#$N cannot move from $from to $to (from $from: ${LEGAL:-no moves})"
   fi
   case "$from>$to" in
@@ -670,10 +723,17 @@ cmd_advance() {
     'decide>needs-human')
       want_decision decision.md escalate
       ask_owner "$J/decision.md" ;;
-    'build>needs-human' | 'gate>needs-human' | 'review>needs-human' | 'merge>needs-human')
+    'build>needs-human' | 'gate>needs-human' | 'review>needs-human' | 'merge>needs-human' | 'triage>needs-human')
       [ -s "$J/escalation.md" ] || die "write the question for the owner to $J/escalation.md first"
       ask_owner "$J/escalation.md"
       mkdir -p "$R" && mv "$J/escalation.md" "$R/escalation.md" ;;
+    'ready>triage')
+      pr=$(get pr)
+      pr_state "$pr"
+      [ "$STATE" = OPEN ] || die "PR #$pr is $STATE, not OPEN"
+      open_threads "$pr"
+      [ -n "$THREADS" ] || die "PR #$pr has no open review comments to triage"
+      save_threads ;;
     'ready>build' | 'needs-human>build')
       [ -s "$J/feedback.md" ] || die "#$N has no feedback yet; run: factory feedback $N"
       open_round build < /dev/null
@@ -844,6 +904,19 @@ cmd_merge() {
     return 0
   fi
 
+  # Then the claude-review comments, whoever merges: a base branch can require every thread
+  # resolved. The review runs in CI, so its comments are all there once CI is.
+  if [ "$CI" = required ]; then
+    ci_state "$pr"
+    [ "$CI_STATE" != pending ] || { say "#$N: waiting for CI on PR #$pr"; return 1; }
+  fi
+  open_threads "$pr"
+  if [ -n "$THREADS" ]; then
+    save_threads
+    move triage "open review comments on PR #$pr"
+    return 0
+  fi
+
   # Conditions 1 to 3: the repo opted in, the job is within the risk it opted in to, and the
   # approver saw no trigger. auto_merge=medium adds medium risk and the ui surface to low.
   s=$(surfaces) t=$(field "$J/decision.md" Triggers) rated=$(risk)
@@ -898,11 +971,9 @@ cmd_merge() {
     return 0
   fi
 
-  # Condition 5: GitHub checks passed on that head.
+  # Condition 5: GitHub checks passed on that head. CI_STATE was read before the comments.
   if [ "$CI" = required ]; then
-    ci_state "$pr"
     case $CI_STATE in
-      pending) say "#$N: waiting for CI on PR #$pr"; return 1 ;;
       none) say "#$N: waiting for CI to report on PR #$pr (set ci=none in .factory/config if this repo has none)"; return 1 ;;
       failed) to_ready "CI failed on $head"; return 0 ;;
     esac
@@ -914,6 +985,74 @@ cmd_merge() {
     move done "merged automatically"
   else
     to_ready "GitHub refused the merge: $(printf '%s' "$err" | head -n1)"
+  fi
+}
+
+cmd_triage() {
+  [ $# -eq 1 ] || die "usage: factory triage <job> < triage"
+  job "$1"
+  [ "$(stage)" = triage ] || die "#$N is in $(stage), not triage"
+  local pr rows ids id what text model where fixes="" unfixed="" asks="" n_fix=0 n_ask=0 n_done=0
+  pr=$(get pr) model=$(model_of factory-triage)
+  mkdir -p "$R"
+  tr -d '\r' > "$R/triage.md"
+  pr_state "$pr"
+  [ "$STATE" = OPEN ] || { move merge "PR #$pr is $STATE"; return 0; }
+
+  # Act only on the comments that were triaged: you may have replied, or resolved some, since.
+  open_threads "$pr"
+  [ -n "$THREADS" ] || { move merge "the review comments were resolved on GitHub"; return 0; }
+  if [ "$THREADS" != "$(cat "$R/comments.md" 2> /dev/null)" ]; then
+    save_threads
+    die "the comments on PR #$pr changed, and $R/comments.md is updated; triage #$N again"
+  fi
+
+  # Every comment gets exactly one decision before any of them is acted on.
+  rows=$(sed -nE 's/^[-+*`[:space:]]*(PRRT_[A-Za-z0-9_-]+)[`*:]*[[:space:]]+[`*]*(FIX|RESOLVE|ASK)[`*:]*[[:space:]]+(.*[^[:space:]])[[:space:]]*$/\1 \2 \3/p' "$R/triage.md")
+  ids=$(sed -n 's/^## //p' "$R/comments.md")
+  while read -r id _; do
+    [ -z "$id" ] || grep -Fqx -- "$id" <<< "$ids" || die "the triage names $id, which is not an open comment in $R/comments.md"
+  done <<< "$rows"
+  for id in $ids; do
+    [ "$(grep -c "^$id " <<< "$rows")" = 1 ] || die "the triage needs one line for $id: FIX, RESOLVE or ASK, then its text"
+  done
+
+  result gate
+  for id in $ids; do
+    read -r _ what text <<< "$(grep "^$id " <<< "$rows")"
+    text=${text//@claude/claude} # posted as you, the mention would start a Claude workflow
+    where=$(thread_text "$id" | sed -n 2p)
+    case $what in
+      RESOLVE)
+        resolve_thread "$id" "$text"
+        n_done=$((n_done + 1)) ;;
+      FIX)
+        fixes+=$(thread_text "$id"; printf '\n**To do:** %s' "$text")$'\n\n'
+        unfixed+="- $where: $text"$'\n'
+        n_fix=$((n_fix + 1)) ;;
+      ASK)
+        asks+="- $where: $text"$'\n'
+        n_ask=$((n_ask + 1)) ;;
+    esac
+    record comment "$id" "$(printf '%s' "$what" | tr 'A-Z' 'a-z')" factory-triage "$RES_SHA" "$model" "$text"
+  done
+  say "#$N: review comments on PR #$pr: $n_done resolved, $n_fix to fix, $n_ask to ask you about"
+
+  # Fixes go first, so a question reaches you once, about what is still open after them.
+  if [ "$n_fix" -gt 0 ] && [ "$(get tries)" -lt "$MAX_ROUNDS" ]; then
+    printf '\n## Review comments to fix on PR #%s\n%s\n' "$pr" "$fixes" | open_round build || exit 2
+    bump_tries
+    move build "$n_fix review comment(s) to fix"
+  elif [ $((n_fix + n_ask)) -gt 0 ]; then
+    {
+      printf 'Review comments on this PR need you. Answer in a comment that starts with /factory.\n'
+      [ "$n_ask" = 0 ] || printf '\nThe factory is unsure about:\n\n%s' "$asks"
+      [ "$n_fix" = 0 ] || printf '\nThe job has used its %s build rounds with these still to fix:\n\n%s' "$MAX_ROUNDS" "$unfixed"
+    } > "$R/escalation.md"
+    ask_owner "$R/escalation.md"
+    move needs-human "$((n_fix + n_ask)) review comment(s) need the owner"
+  else
+    move merge "every review comment is resolved"
   fi
 }
 
@@ -1054,7 +1193,7 @@ cmd=${1:-help}
 case $cmd in
   help | -h | --help) usage ;;
   has-work) cmd_has_work "$@" ;;
-  queue | create | advance | gate | review | merge | feedback | reject | summary | findings | label | outcome)
+  queue | create | advance | gate | review | merge | triage | feedback | reject | summary | findings | label | outcome)
     load
     "cmd_${cmd//-/_}" "$@" ;;
   *) die "unknown command: $cmd (see: factory help)" ;;

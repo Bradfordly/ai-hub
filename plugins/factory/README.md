@@ -20,6 +20,7 @@ It installs [`mattpocock-skills`](https://github.com/mattpocock/skills) too, whi
 | `factory-intake` | Pipeline only: triages an issue and rates its risk. Read-only | `delegation-discipline`, `change-risk` |
 | `factory-spec` | Pipeline only: writes the acceptance criteria and agrees the test seams. Read-only | `engineering-principles`, `codebase-design`\* |
 | `factory-approver` | Pipeline only: the last call before a merge. Read-only | `delegation-discipline`, `change-risk` |
+| `factory-triage` | Pipeline only: judges the `claude-review` comments on a job's PR. Read-only | `delegation-discipline` |
 
 \* From `mattpocock-skills`. `implementer` also loads its `diagnosing-bugs` when a ticket reports a bug.
 
@@ -37,6 +38,16 @@ Standards written as reference skills ([why](../../docs/adr/0002-rules-are-refer
 ## The pipeline
 
 Each job runs intake, spec, build, gate, review, decide and merge. A Claude chat in the repo coordinates the work, and the `implementer` subagent builds each job in its own git worktree. It runs when you start it; there is no scheduled run yet. The design and its reasons are in [the plan](../../docs/plans/factory.md).
+
+Before a PR merges or is handed to you, the factory triages the open comments that `claude-review` (the [Claude Code action](https://github.com/anthropics/claude-code-action) in the repo's CI) left on it, so a base branch that requires every comment resolved doesn't block the merge:
+
+| Comment | The factory |
+|---|---|
+| Real | Sends it to the builder as a new round, then resolves it once the fix is in. |
+| Nitpick, wrong, or already fixed | Replies with the reason and resolves it. The reply comes from your GitHub account and starts with **Factory:**. |
+| Unsure | Leaves it open and asks you on the PR, with `factory:needs-human`. |
+
+It leaves people's comments, and any thread one of them joined, for you.
 
 ## Set up a repo
 
@@ -59,7 +70,7 @@ The issue's labels show each job's state: `factory:in-progress`, `factory:needs-
 
 ## What it records
 
-`.factory/jobs/ledger.tsv` gets a row for every stage move, gate, review, finding and piece of feedback, with the plugin versions and the model behind it. A review finding counts as unproven until you, a commit or a later review settles it, because a builder also acts on findings that are wrong. Tell the chat when a finding was right or wrong, or when a merged job had to be corrected, and it records that too. `factory findings <n>` lists a job's findings. The reasons are in [ADR 0007](../../docs/adr/0007-the-factory-learns-from-outcomes.md).
+`.factory/jobs/ledger.tsv` gets a row for every stage move, gate, review, finding, triaged comment and piece of feedback, with the plugin versions and the model behind it. A review finding counts as unproven until you, a commit or a later review settles it, because a builder also acts on findings that are wrong. Tell the chat when a finding was right or wrong, or when a merged job had to be corrected, and it records that too. `factory findings <n>` lists a job's findings. The reasons are in [ADR 0007](../../docs/adr/0007-the-factory-learns-from-outcomes.md).
 
 The ledger is gitignored, like the rest of `.factory/jobs/`, so it stays on the machine that ran the job.
 

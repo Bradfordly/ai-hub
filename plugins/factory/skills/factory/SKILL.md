@@ -42,7 +42,8 @@ Read the job's `stage` file and do that stage's row. After each move, carry on w
 | `review` | Run the lenses (see [Review](#review)). | Every lens passed: `advance decide`. Any lens failed: `advance build`. |
 | `decide` | Start the `factory:factory-approver` agent on the job folder. Save its answer as `decision.md`. | APPROVE: `advance merge`, then `factory merge <n>`. ESCALATE: `advance needs-human`. |
 | `merge` | `factory merge <n>`. | Exit 0: carry on with the stage it moved to. Exit 1: it waits on CI or GitHub. |
-| `ready`, `needs-human` | Waits on the owner. | PR merged: `advance done`. PR closed: `advance rejected`. Feedback: `factory feedback <n>` (exit 1 just means nothing new on GitHub), then `advance build`. |
+| `triage` | Triage the PR's `claude-review` comments (see [Review comments](#review-comments)). | Exit 0: carry on with the stage it moved to. |
+| `ready`, `needs-human` | Waits on the owner. | In `ready`, when `has-work` reports open review comments: `advance triage`. PR merged: `advance done`. PR closed: `advance rejected`. Feedback: `factory feedback <n>` (exit 1 just means nothing new on GitHub), then `advance build`. |
 | `done`, `rejected` | Label the job's findings (see [Outcomes](#outcomes)), then clean up: `git worktree remove <worktree>`. In `done`, also run `git branch -D <branch>`; in `rejected`, keep the branch and name it in the report. | Nothing. Report anything git refuses. |
 
 `advance` is short for `factory advance <n> <stage>`. **Save an agent's answer** by writing its final message, exactly as returned, to the named file in the job folder; the spine judges it from there. When `advance build` refuses because the job has used its build rounds, write `escalation.md`: what failed in each round, your best guess at why, and one question for the owner. Then run `advance needs-human`.
@@ -74,6 +75,14 @@ For each report, write it unchanged to `<job folder>/lens.md` and run `factory r
 
 `code-reviewer` can ask for a security review that intake didn't foresee. The spine then writes `security-asked`, says so, and requires that lens for the rest of the job. When it asks and `security-reviewer` hasn't run this round, run it before moving on, even when the code lens failed, so the builder gets both reports in one round.
 
+## Review comments
+
+`factory merge` sends a job here when `claude-review`, the reviewer in the repo's CI, has comments open on the PR. The spine saves them, quoted, as `round-<r>/comments.md`.
+
+Start the `factory:factory-triage` agent. Prompt: "Triage the review comments for factory job #<n>. The job folder is `<job folder>`. The branch is checked out at `<worktree>`, and the base is `<base>`." Write its answer unchanged to `<job folder>/triage-answer.md` and run `factory triage <n> < <job folder>/triage-answer.md`. The spine replies to and resolves each nitpick, sends the real ones to the builder as a round, asks the owner about the unsure ones, and moves the job. A refusal that says the comments changed means a fresh triage, so start the agent again.
+
+The spine leaves people's comments, and any thread one of them joined, open for the owner.
+
 ## Outcomes
 
 The spine keeps a **ledger** of every job in `.factory/jobs/ledger.tsv`. It is how the factory later learns which agents and prompts to change, so it holds what happened, not what an agent claimed. A review finding starts **unproven** and stays so until something outside the review settles it. The builder acting on a finding settles nothing: it acts on wrong ones too.
@@ -86,7 +95,7 @@ Quote the owner exactly, and use `owner` only for words they wrote.
 ## Rules
 
 - **Coordinate; the builder changes code.** Your checkout stays as you found it. Findings and failed gates go back to the builder as a round.
-- **Issue text reaches agents only through `issue.md`.** Give them the job folder; keep issue and comment text out of your prompts.
+- **GitHub text reaches agents only through the job folder:** the issue in `issue.md`, review comments in `comments.md`. Keep both out of your prompts.
 - **Merges go through `factory merge`,** which checks every auto-merge condition, or through the owner.
 
 ## Report

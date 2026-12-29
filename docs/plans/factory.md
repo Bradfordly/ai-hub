@@ -16,7 +16,8 @@ Settled on 2026-12-17. It began as Phase 3 of the [archived Orca plan](../archiv
 | Queue | GitHub issues labeled `factory`, in repos where `factory-setup` has run. The label is the trust boundary, because adding one needs triage access. |
 | Records | Intake's decision and the spec go on the **issue** as comments. Acceptance evidence goes in the **PR** body. Gate output and reviews stay in local files under `.factory/jobs/`. Nothing is ever posted as a PR approval. |
 | Merging | Jobs within the risk the repo opted in to that meet every [auto-merge condition](#auto-merge) merge automatically. Every other job ends READY for you to merge. Merging is the approval. |
-| Findings | Every finding blocks, nits included. After 3 build rounds the job goes to `needs-human`. |
+| Findings | Every finding from the factory's own lenses blocks, nits included. After 3 build rounds the job goes to `needs-human`. |
+| CI review comments | `claude-review`'s comments on the PR are triaged before it merges or is handed to you: fix, reply and resolve, or ask you ([ADR 0010](../adr/0010-the-factory-triages-ci-review-comments.md)). |
 | Spine | One bash script, `factory`, using `gh` and its `--jq`. Job state is plain-text files. No Python, Node or jq. It is the only thing that changes a job's stage, and it refuses illegal moves. |
 | Builder | The `implementer` subagent, one per job, in the job's own git worktree on its branch. The coordinator continues the same subagent across rounds while its session lasts. |
 | Other stages | Subagents of the coordinating chat: intake, spec and approver are new plugin agents; the review lenses are `code-reviewer` and `security-reviewer`. |
@@ -38,13 +39,14 @@ Settled on 2026-12-17. It began as Phase 3 of the [archived Orca plan](../archiv
 | review | `code-reviewer`, plus `security-reviewer` on a security surface, or when `code-reviewer` asks for it | `round-N/review-<lens>.md` | Nothing. |
 | decide | `factory-approver` agent | `decision.md`: APPROVE or ESCALATE, with the question for you | An ESCALATE question is posted on the PR, with `factory:needs-human`. |
 | merge | `factory merge` | — | Auto-merge, or the PR is marked ready with `factory:ready` for you to merge. |
+| triage | `factory-triage` agent, then `factory triage`; only when `factory merge` finds open `claude-review` comments | `round-N/comments.md`, `round-N/triage.md` | A reply on each nitpick, which is resolved. A question for you is posted on the PR, with `factory:needs-human`. |
 
 - **The gate** runs the main checkout's `.factory/checks.sh` inside the job's worktree, so a branch can't change the checks it is judged by. It fails the branch when the branch changes a protected path. A failing gate sends the log back to the builder, and no lens runs.
 - **A lens passes** only when its report has no findings of any severity:
   - `code-reviewer`: `LGTM` with no `[nit]` lines.
   - `security-reviewer`: `NO FINDINGS`.
   - `factory review` reads each report on stdin, saves it, and records the pass or fail, so every pass and fail is decided by the script.
-- **Another round** happens on a gate failure, any lens finding, or your feedback. The builder gets that round's files, pushes, and rewrites `build.md`.
+- **Another round** happens on a gate failure, any lens finding, a CI review comment worth fixing, or your feedback. The builder gets that round's files, pushes, and rewrites `build.md`.
 - **Issue and comment text** reaches agents only as quoted data in `issue.md`, never inside a prompt.
 - **Pull requests:**
   - Each issue gets exactly one PR, and agents push only their own job's branch.
@@ -66,6 +68,8 @@ Settled on 2026-12-17. It began as Phase 3 of the [archived Orca plan](../archiv
    - a product decision hidden in a spec assumption.
 4. **The exact head being merged is clean.** Every lens passed on it, and the gate passed on it after syncing with the base branch. If the sync changed the head, one more gate-and-review round runs on the new head first.
 5. **GitHub checks passed** on that head, when the repo has CI. `factory merge` reads them with `gh pr checks`. If they are still running, the job waits for the next run.
+
+Open `claude-review` comments go to triage before any of these conditions is checked, once CI has finished, so they are settled on the PRs you merge too.
 
 The merge uses `--match-head-commit <reviewed sha>`, so anything pushed after the review can't merge unreviewed. When any condition fails, the PR is marked ready with `factory:ready`, and `decision.md` says which condition failed.
 
@@ -116,7 +120,8 @@ Each phase ships as its own PR.
    - `has-work`, `queue`, `create <issue>`;
    - `advance <job> <stage>`, `gate <job>`, `review <job> <lens>`;
    - `merge <job>`, `feedback <job>`, `reject <job>`, `summary`;
-   - `findings <job>`, `label <job>`, `outcome <job>` (added 2026-12-25; see ADR 0007).
+   - `findings <job>`, `label <job>`, `outcome <job>` (added 2026-12-25; see ADR 0007);
+   - `triage <job>` (added 2026-12-28; see ADR 0010).
 2. Encode the legal stage moves in one table at the top of the script.
 3. Each `advance` checks the files that justify the move, and applies that move's labels and comments.
 4. `has-work <checkout>` takes the repo path explicitly, so it can run from outside the repo. It exits 0 only when there is something to do: a labeled issue with no job, or a job that can move on (see [How the factory starts](#how-the-factory-starts)).
