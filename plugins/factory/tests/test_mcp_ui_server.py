@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from factory_core.config import load_config
+from factory_core.config import VALID_AUTO_MERGE, VALID_CONCURRENCY, load_config
 from factory_core.state import JobStore, atomic_write_json, atomic_write_text
 from mcp.factory_ui_server import (
     APP_MIME,
@@ -78,8 +78,19 @@ class FactoryMcpServerTests(unittest.TestCase):
             self.assertEqual(board_meta["ui"]["resourceUri"], APP_URI)
             ep_types = {ep["type"] for ep in board_meta["com.google.antigravity/ui"]["entrypoints"]}
             self.assertEqual(ep_types, {"aux_pane", "global"})
-            for app_tool in ("factory_get_snapshot", "factory_get_job_detail", "factory_refresh_dag", "factory_trigger_reap"):
+            for app_tool in (
+                "factory_get_snapshot",
+                "factory_get_job_detail",
+                "factory_refresh_dag",
+                "factory_trigger_reap",
+                "factory_update_config",
+            ):
                 self.assertEqual(by_name[app_tool]["_meta"]["ui"]["visibility"], ["app"])
+            update_schema = by_name["factory_update_config"]["inputSchema"]
+            self.assertEqual(update_schema["required"], ["repo"])
+            self.assertIs(update_schema["additionalProperties"], False)
+            self.assertEqual(update_schema["properties"]["auto_merge"]["enum"], list(VALID_AUTO_MERGE))
+            self.assertEqual(update_schema["properties"]["concurrency"]["enum"], list(VALID_CONCURRENCY))
 
             # 4. open_factory_board with empty `{}` (entrypoint launch contract)
             opened = srv.handle_request(
@@ -283,6 +294,128 @@ class FactoryMcpServerTests(unittest.TestCase):
         self.assertIn("openLink", html)
         self.assertIn("stopPropagation", html)
         self.assertIn("gh-link", html)
+
+    def test_update_config_rejects_disallowed_repos_and_invalid_args(self) -> None:
+        with tempfile.TemporaryDirectory() as outer:
+            root = Path(outer) / "workspace"
+            root.mkdir()
+            repo = _init_repo(str(root), "alpha")
+            outside = _init_repo(outer, "outside")
+            wt = root / "alpha-factory-1"
+            subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "-b", "factory/1-x", str(wt)], check=True)
+            subdir = repo / "sub"
+            subdir.mkdir()
+
+            repo_cfg = repo / ".factory" / "config"
+            outside_cfg = outside / ".factory" / "config"
+            repo_bytes = repo_cfg.read_bytes()
+            outside_bytes = outside_cfg.read_bytes()
+
+            srv = FactoryMcpServer(search_roots=[root])
+            traversal = str(root / ".." / "outside")
+            invalid_args_list = [
+                {"repo": str(outside), "auto_merge": "low"},
+                {"repo": str(wt), "auto_merge": "low"},
+                {"repo": str(subdir), "auto_merge": "low"},
+                {"repo": traversal, "auto_merge": "low"},
+                {"auto_merge": "low"},
+                {"repo": "", "auto_merge": "low"},
+                {"repo": "   ", "auto_merge": "low"},
+                {"repo": 123, "auto_merge": "low"},
+                {"repo": None, "auto_merge": "low"},
+                {"repo": str(repo)},
+                {"repo": str(repo), "protected": "src/*"},
+                {"repo": str(repo), "ci": "none"},
+                {"repo": str(repo), "auto_merge": "always"},
+                {"repo": str(repo), "auto_merge": "OFF"},
+                {"repo": str(repo), "auto_merge": None},
+                {"repo": str(repo), "concurrency": 0},
+                {"repo": str(repo), "concurrency": 3},
+                {"repo": str(repo), "concurrency": "1.5"},
+                {"repo": str(repo), "concurrency": True},
+                {"repo": str(repo), "concurrency": False},
+                {"repo": str(repo), "concurrency": None},
+            ]
+            for idx, arguments in enumerate(invalid_args_list, start=1):
+                with self.subTest(arguments=arguments):
+                    resp = srv.handle_request(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": idx,
+                            "method": "tools/call",
+                            "params": {"name": "factory_update_config", "arguments": arguments},
+                        }
+                    )
+                    self.assertIn("error", resp)
+                    self.assertEqual(resp["error"]["code"], -32000)
+                    self.assertNotIn("unknown tool", resp["error"]["message"])
+                    self.assertEqual(repo_cfg.read_bytes(), repo_bytes)
+                    self.assertEqual(outside_cfg.read_bytes(), outside_bytes)
+
+    def test_update_config_persists_and_returns_refreshed_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _init_repo(tmp, "alpha")
+            cfg_path = repo / ".factory" / "config"
+            cfg_path.write_text(
+                "# header comment\n"
+                "base=main\n"
+                "auto_merge=off  # keep note\n"
+                "concurrency=1\n"
+                "ci=required\n",
+                encoding="utf-8",
+            )
+            srv = FactoryMcpServer(search_roots=[Path(tmp)])
+
+            def call(req_id: int, arguments: dict) -> dict:
+                resp = srv.handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "method": "tools/call",
+                        "params": {"name": "factory_update_config", "arguments": arguments},
+                    }
+                )
+                self.assertIn("result", resp, resp)
+                return resp["result"]
+
+            # 1. auto_merge only
+            res1 = call(1, {"repo": str(repo), "auto_merge": "low"})
+            self.assertIn("content", res1)
+            snap1 = res1["structuredContent"]
+            self.assertEqual(snap1["active_repo"], str(repo.resolve()))
+            entry1 = next(r for r in snap1["repos"] if r["root"] == str(repo.resolve()))
+            self.assertEqual(entry1["config"]["auto_merge"], "low")
+            self.assertEqual(entry1["config"]["concurrency"], 1)
+            self.assertEqual(load_config(repo).auto_merge, "low")
+
+            # 2. concurrency only
+            res2 = call(2, {"repo": str(repo), "concurrency": 2})
+            self.assertIn("content", res2)
+            snap2 = res2["structuredContent"]
+            self.assertEqual(snap2["active_repo"], str(repo.resolve()))
+            entry2 = next(r for r in snap2["repos"] if r["root"] == str(repo.resolve()))
+            self.assertEqual(entry2["config"]["auto_merge"], "low")
+            self.assertEqual(entry2["config"]["concurrency"], 2)
+            self.assertEqual(load_config(repo).concurrency, 2)
+
+            # 3. both together
+            res3 = call(3, {"repo": str(repo), "auto_merge": "medium", "concurrency": 1})
+            self.assertIn("content", res3)
+            snap3 = res3["structuredContent"]
+            self.assertEqual(snap3["active_repo"], str(repo.resolve()))
+            entry3 = next(r for r in snap3["repos"] if r["root"] == str(repo.resolve()))
+            self.assertEqual(entry3["config"]["auto_merge"], "medium")
+            self.assertEqual(entry3["config"]["concurrency"], 1)
+            self.assertEqual(load_config(repo).auto_merge, "medium")
+            self.assertEqual(load_config(repo).concurrency, 1)
+            self.assertEqual(
+                cfg_path.read_text(encoding="utf-8"),
+                "# header comment\n"
+                "base=main\n"
+                "auto_merge=medium  # keep note\n"
+                "concurrency=1\n"
+                "ci=required\n",
+            )
 
     def test_stdio_launcher_end_to_end(self) -> None:
         plugin_root = Path(__file__).resolve().parent.parent

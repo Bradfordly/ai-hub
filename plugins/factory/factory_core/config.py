@@ -5,8 +5,10 @@ from __future__ import annotations
 import fnmatch
 import re
 import subprocess
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from . import ConfigError
 
@@ -19,6 +21,7 @@ VALID_MERGE_METHOD = ("squash", "merge", "rebase")
 VALID_UI_LENS = ("off", "auto", "always")
 VALID_MODELS = ("pro", "flash", "flash_lite", "inherit")
 VALID_CONCURRENCY = (1, 2)
+ALLOWED_UPDATE_KEYS = ("auto_merge", "concurrency")
 
 DEFAULT_PROTECTED = [
     ".factory/*",
@@ -168,17 +171,11 @@ class FactoryConfig:
         }
 
 
-def load_config(checkout: str | Path | None = None) -> FactoryConfig:
-    """Load and validate .factory/config from the repository's main checkout."""
-    root = find_main_checkout(checkout)
-    cfg_path = root / ".factory" / "config"
-    if not cfg_path.is_file():
-        raise ConfigError(f"{root} has no .factory/config; run /factory-setup first")
-
+def _parse_config_text(root: Path, text: str) -> FactoryConfig:
     cfg = FactoryConfig(root=root)
     extra_protected: list[str] | None = None
 
-    for raw_line in cfg_path.read_text(encoding="utf-8").splitlines():
+    for raw_line in text.splitlines():
         line = raw_line.split("#", 1)[0].strip()
         if not line or "=" not in line:
             continue
@@ -240,6 +237,129 @@ def load_config(checkout: str | Path | None = None) -> FactoryConfig:
 
     validate_config(cfg)
     return cfg
+
+
+def load_config(checkout: str | Path | None = None) -> FactoryConfig:
+    """Load and validate .factory/config from the repository's main checkout."""
+    root = find_main_checkout(checkout)
+    cfg_path = root / ".factory" / "config"
+    if not cfg_path.is_file():
+        raise ConfigError(f"{root} has no .factory/config; run /factory-setup first")
+    return _parse_config_text(root, cfg_path.read_text(encoding="utf-8"))
+
+
+def _rewrite_config_text(text: str, updates: dict[str, str]) -> str:
+    """Update matching key lines in place (preserving comments/spacing) and append missing keys at EOF."""
+    seen: set[str] = set()
+    out: list[str] = []
+
+    for raw_line in text.splitlines(keepends=True):
+        if raw_line.endswith("\r\n"):
+            body, eol = raw_line[:-2], "\r\n"
+        elif raw_line.endswith(("\n", "\r")):
+            body, eol = raw_line[:-1], raw_line[-1]
+        else:
+            body, eol = raw_line, ""
+
+        if "#" in body:
+            code, comment_suffix = body.split("#", 1)
+            has_comment = True
+        else:
+            code, comment_suffix = body, ""
+            has_comment = False
+
+        stripped = code.strip()
+        if not stripped or "=" not in stripped:
+            out.append(raw_line)
+            continue
+
+        raw_key, raw_value = code.split("=", 1)
+        key = raw_key.strip()
+        if key not in updates:
+            out.append(raw_line)
+            continue
+
+        seen.add(key)
+        if has_comment:
+            if raw_value.strip(" \t"):
+                lead_len = len(raw_value) - len(raw_value.lstrip(" \t"))
+                trail_len = len(raw_value) - len(raw_value.rstrip(" \t"))
+                val_lead = raw_value[:lead_len]
+                val_trail = raw_value[len(raw_value) - trail_len :] if trail_len else ""
+            else:
+                val_lead = ""
+                val_trail = raw_value
+            out.append(f"{raw_key}={val_lead}{updates[key]}{val_trail}#{comment_suffix}{eol}")
+        else:
+            lead_len = len(raw_value) - len(raw_value.lstrip(" \t"))
+            val_lead = raw_value[:lead_len] if raw_value.strip(" \t") else ""
+            out.append(f"{raw_key}={val_lead}{updates[key]}{eol}")
+
+    missing = [k for k in updates if k not in seen]
+    if missing:
+        result = "".join(out)
+        if result and not result.endswith(("\n", "\r")):
+            result += "\n"
+        for k in missing:
+            result += f"{k}={updates[k]}\n"
+        return result
+
+    return "".join(out)
+
+
+def update_config_settings(
+    checkout: str | Path | None,
+    updates: Mapping[str, Any],
+) -> FactoryConfig:
+    """Validate and atomically update auto_merge and/or concurrency in .factory/config."""
+    if not isinstance(updates, Mapping) or not updates:
+        raise ConfigError("updates must be a non-empty mapping of auto_merge and/or concurrency")
+
+    unknown = sorted(str(k) for k in updates if k not in ALLOWED_UPDATE_KEYS)
+    if unknown:
+        raise ConfigError(
+            f"cannot update unsupported .factory/config key(s): {', '.join(unknown)} "
+            f"(allowed: {', '.join(ALLOWED_UPDATE_KEYS)})"
+        )
+
+    normalized: dict[str, str] = {}
+    if "auto_merge" in updates:
+        raw = updates["auto_merge"]
+        if not isinstance(raw, str):
+            raise ConfigError(f"auto_merge in .factory/config must be off, low, or medium (got {raw!r})")
+        val = raw.strip()
+        if val not in VALID_AUTO_MERGE:
+            raise ConfigError(f"auto_merge in .factory/config must be off, low, or medium (got {raw!r})")
+        normalized["auto_merge"] = val
+
+    if "concurrency" in updates:
+        raw = updates["concurrency"]
+        if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+            raise ConfigError(f"concurrency in .factory/config must be 1 or 2 (got {raw!r})")
+        conc = raw if isinstance(raw, int) else _parse_int("concurrency", raw, minimum=1)
+        if conc not in VALID_CONCURRENCY:
+            raise ConfigError(f"concurrency in .factory/config must be 1 or 2 (got {conc})")
+        normalized["concurrency"] = str(conc)
+
+    root = find_main_checkout(checkout)
+    cfg_path = root / ".factory" / "config"
+    if not cfg_path.is_file():
+        raise ConfigError(f"{root} has no .factory/config; run /factory-setup first")
+
+    cfg = load_config(root)
+
+    # Lazy import avoids circular import: state.py imports FactoryConfig from .config.
+    from .state import atomic_write_text, factory_lock
+
+    with factory_lock(cfg.jobs_dir):
+        if not cfg_path.is_file():
+            raise ConfigError(f"{root} has no .factory/config; run /factory-setup first")
+        current_text = cfg_path.read_text(encoding="utf-8")
+        _parse_config_text(root, current_text)
+        updated_text = _rewrite_config_text(current_text, normalized)
+        updated_cfg = _parse_config_text(root, updated_text)
+        atomic_write_text(cfg_path, updated_text)
+        return updated_cfg
 
 
 def validate_config(cfg: FactoryConfig) -> None:

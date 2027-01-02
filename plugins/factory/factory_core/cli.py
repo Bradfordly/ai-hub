@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from . import FactoryError, RefusalError, VERSION, WaitingError
-from .config import load_config
+from .config import load_config, update_config_settings
 from .engine import (
     STAGE_TO_LABEL,
     active_job_numbers,
@@ -60,6 +60,12 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("version", help="Print factory version")
     sub.add_parser("reap", help="Reconcile merged/closed PRs, orphaned worktrees, and stale labels")
+
+    p_cfg = sub.add_parser("config", help="Update validated .factory/config settings")
+    cfg_sub = p_cfg.add_subparsers(dest="config_cmd", required=True)
+    p_cfg_set = cfg_sub.add_parser("set", help="Set auto_merge or concurrency in .factory/config")
+    p_cfg_set.add_argument("key")
+    p_cfg_set.add_argument("value")
 
     p_sum = sub.add_parser("summary", aliases=["status"], help="Show jobs, metrics, and config summary")
     p_sum.add_argument("--no-reap", action="store_true", help="Skip GitHub reaping pass")
@@ -150,6 +156,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
+        if args.cmd == "config":
+            if args.config_cmd == "set":
+                updated = update_config_settings(args.repo, {args.key: args.value})
+                _print(updated.to_dict(), as_json=args.as_json)
+                return 0
+            raise RefusalError(f"unknown config command: {args.config_cmd}")
+
         repo_arg = getattr(args, "checkout", None) or args.repo
         cfg = load_config(repo_arg)
         store = JobStore(cfg)

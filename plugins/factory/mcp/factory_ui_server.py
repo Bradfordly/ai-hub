@@ -20,8 +20,13 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 if str(PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT))
 
-from factory_core import FactoryError, VERSION  # noqa: E402
-from factory_core.config import load_config  # noqa: E402
+from factory_core import ConfigError, FactoryError, VERSION  # noqa: E402
+from factory_core.config import (  # noqa: E402
+    VALID_AUTO_MERGE,
+    VALID_CONCURRENCY,
+    load_config,
+    update_config_settings,
+)
 from factory_core.engine import build_repo_dag, summarize_repo  # noqa: E402
 from factory_core.github import GitHubClient, issue_url, pr_url, repo_web_url  # noqa: E402
 from factory_core.reaper import reap_workspace  # noqa: E402
@@ -424,6 +429,22 @@ class FactoryMcpServer:
                 },
                 "_meta": {"ui": {"visibility": ["app"]}},
             },
+            {
+                "name": "factory_update_config",
+                "title": "Update factory config settings",
+                "description": "App-only tool validating and updating auto_merge and/or concurrency for a discovered repository.",
+                "inputSchema": {
+                    "type": "object",
+                    "required": ["repo"],
+                    "additionalProperties": False,
+                    "properties": {
+                        "repo": {"type": "string"},
+                        "auto_merge": {"type": "string", "enum": list(VALID_AUTO_MERGE)},
+                        "concurrency": {"type": "integer", "enum": list(VALID_CONCURRENCY)},
+                    },
+                },
+                "_meta": {"ui": {"visibility": ["app"]}},
+            },
         ]
 
     def resources_list(self) -> list[dict[str, Any]]:
@@ -541,6 +562,23 @@ class FactoryMcpServer:
             snap["last_reap"] = rep
             return {
                 "content": [{"type": "text", "text": f"reaped {len(rep['reaped_jobs'])} job(s)"}],
+                "structuredContent": snap,
+            }
+
+        if name == "factory_update_config":
+            if not isinstance(args, dict):
+                raise ConfigError("arguments must be an object")
+            raw_repo = args.get("repo")
+            if not isinstance(raw_repo, str) or not raw_repo.strip():
+                raise ConfigError("repo must be a non-empty string path to a discovered repository")
+            target = Path(raw_repo).expanduser().resolve()
+            if target not in discover_factory_repos(self.search_roots):
+                raise ConfigError(f"repo is not in discovered factory repositories: {target}")
+            updates = {k: v for k, v in args.items() if k != "repo"}
+            update_config_settings(target, updates)
+            snap = build_workspace_snapshot(str(target), search_roots=self.search_roots)
+            return {
+                "content": [{"type": "text", "text": f"updated config for {target.name}"}],
                 "structuredContent": snap,
             }
 

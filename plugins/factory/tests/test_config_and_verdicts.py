@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import io
+import json
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
-from factory_core import ConfigError, RefusalError
-from factory_core.config import find_protected_hits, load_config
+from factory_core import ConfigError, RefusalError, cli
+from factory_core.config import find_protected_hits, load_config, update_config_settings, validate_config
+from factory_core.state import atomic_write_text, factory_lock
 from factory_core.verdicts import (
     evaluate_code_review,
     evaluate_security_review,
@@ -71,6 +76,254 @@ class ConfigTests(unittest.TestCase):
                     "packages/web/.agents/hooks.json",
                 ],
             )
+
+    def _run_cli(self, args: list[str]) -> tuple[int, str, str]:
+        out = io.StringIO()
+        err = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(args)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_update_config_in_place_preserves_comments_and_unrelated_keys(self) -> None:
+        initial = (
+            "# Factory config header\n"
+            "# auto_merge=off\n"
+            "base=main\n"
+            "\n"
+            "auto_merge=off  # keep auto-merge note\n"
+            "concurrency = 1 # keep concurrency note\n"
+            "ci=required\n"
+            "reviewers=alice\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._init_repo(tmp, initial)
+            updated = update_config_settings(repo, {"auto_merge": "medium", "concurrency": "2"})
+            self.assertEqual(updated.auto_merge, "medium")
+            self.assertEqual(updated.concurrency, 2)
+            self.assertEqual(updated.base, "main")
+            self.assertEqual(updated.ci, "required")
+            self.assertEqual(updated.reviewers, ["alice"])
+
+            expected = (
+                "# Factory config header\n"
+                "# auto_merge=off\n"
+                "base=main\n"
+                "\n"
+                "auto_merge=medium  # keep auto-merge note\n"
+                "concurrency = 2 # keep concurrency note\n"
+                "ci=required\n"
+                "reviewers=alice\n"
+            )
+            self.assertEqual((repo / ".factory" / "config").read_text(encoding="utf-8"), expected)
+
+            # Updating concurrency with an int also works.
+            updated_int = update_config_settings(repo, {"concurrency": 1})
+            self.assertEqual(updated_int.concurrency, 1)
+            self.assertIn("concurrency = 1 # keep concurrency note\n", (repo / ".factory" / "config").read_text(encoding="utf-8"))
+
+    def test_update_config_appends_missing_keys_with_and_without_trailing_newline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with_nl = self._init_repo(tmp, "base=main\n# comment\n")
+            updated = update_config_settings(with_nl, {"auto_merge": "low", "concurrency": 2})
+            self.assertEqual(updated.auto_merge, "low")
+            self.assertEqual(updated.concurrency, 2)
+            self.assertEqual(
+                (with_nl / ".factory" / "config").read_text(encoding="utf-8"),
+                "base=main\n# comment\nauto_merge=low\nconcurrency=2\n",
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            no_nl = self._init_repo(tmp, "base=main")
+            updated = update_config_settings(no_nl, {"auto_merge": "medium"})
+            self.assertEqual(updated.auto_merge, "medium")
+            self.assertEqual(
+                (no_nl / ".factory" / "config").read_text(encoding="utf-8"),
+                "base=main\nauto_merge=medium\n",
+            )
+
+    def test_update_config_via_linked_worktree_writes_main_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._init_repo(tmp, "base=main\nauto_merge=off\n")
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.com"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "T"], check=True)
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "init"], check=True)
+            wt = Path(tmp) / "repo-factory-1"
+            subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "-b", "factory/1-test", str(wt)], check=True)
+
+            updated = update_config_settings(wt, {"auto_merge": "low", "concurrency": 2})
+            self.assertEqual(updated.root, repo.resolve())
+            self.assertEqual(load_config(repo).auto_merge, "low")
+            self.assertEqual(load_config(repo).concurrency, 2)
+            self.assertEqual(
+                (repo / ".factory" / "config").read_text(encoding="utf-8"),
+                "base=main\nauto_merge=low\nconcurrency=2\n",
+            )
+
+    def test_update_config_updates_all_duplicate_non_comment_keys(self) -> None:
+        initial = (
+            "base=main\n"
+            "auto_merge=off\n"
+            "# auto_merge=off\n"
+            "auto_merge=low # duplicate\n"
+            "concurrency=1\n"
+            "concurrency=2\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._init_repo(tmp, initial)
+            updated = update_config_settings(repo, {"auto_merge": "medium", "concurrency": 1})
+            self.assertEqual(updated.auto_merge, "medium")
+            self.assertEqual(updated.concurrency, 1)
+            self.assertEqual(load_config(repo).auto_merge, "medium")
+            self.assertEqual(load_config(repo).concurrency, 1)
+            self.assertEqual(
+                (repo / ".factory" / "config").read_text(encoding="utf-8"),
+                (
+                    "base=main\n"
+                    "auto_merge=medium\n"
+                    "# auto_merge=off\n"
+                    "auto_merge=medium # duplicate\n"
+                    "concurrency=1\n"
+                    "concurrency=1\n"
+                ),
+            )
+
+    def test_update_config_uses_atomic_write_and_factory_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._init_repo(tmp, "base=main\nauto_merge=off\n")
+            cfg = load_config(repo)
+            cfg_path = repo / ".factory" / "config"
+            before = cfg_path.read_bytes()
+
+            lock_args: list[Path] = []
+            write_paths: list[Path] = []
+
+            from contextlib import contextmanager
+
+            @contextmanager
+            def spy_lock(jobs_dir: Path, *, blocking: bool = False):
+                lock_args.append(jobs_dir)
+                self.assertFalse(blocking)
+                with factory_lock(jobs_dir, blocking=blocking):
+                    yield
+
+            def spy_write(path: Path, text: str) -> None:
+                write_paths.append(path)
+                atomic_write_text(path, text)
+
+            with (
+                patch("factory_core.state.factory_lock", side_effect=spy_lock),
+                patch("factory_core.state.atomic_write_text", side_effect=spy_write),
+            ):
+                update_config_settings(repo, {"auto_merge": "low"})
+
+            self.assertEqual(lock_args, [cfg.jobs_dir])
+            self.assertEqual(write_paths, [cfg_path.resolve()])
+
+            # Pre-held lock raises RefusalError without modifying .factory/config.
+            with_lock_before = cfg_path.read_bytes()
+            with factory_lock(cfg.jobs_dir):
+                with self.assertRaises(RefusalError):
+                    update_config_settings(repo, {"auto_merge": "medium"})
+            self.assertEqual(cfg_path.read_bytes(), with_lock_before)
+            self.assertNotEqual(before, with_lock_before)
+
+    def test_update_config_rejects_invalid_updates_and_preserves_bytes(self) -> None:
+        initial = "base=main\nauto_merge=off\nconcurrency=1\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._init_repo(tmp, initial)
+            cfg_path = repo / ".factory" / "config"
+            original_bytes = cfg_path.read_bytes()
+
+            invalid_cases: list[dict] = [
+                {},
+                {"protected": "src/*"},
+                {"auto_merge": "low", "ci": "none"},
+                {"auto_merge": "always"},
+                {"auto_merge": "OFF"},
+                {"auto_merge": ""},
+                {"auto_merge": None},
+                {"auto_merge": 1},
+                {"concurrency": 0},
+                {"concurrency": 3},
+                {"concurrency": "3"},
+                {"concurrency": "1.5"},
+                {"concurrency": 1.0},
+                {"concurrency": True},
+                {"concurrency": False},
+                {"concurrency": None},
+                {"concurrency": ""},
+            ]
+            for payload in invalid_cases:
+                with self.subTest(payload=payload):
+                    with self.assertRaises(ConfigError):
+                        update_config_settings(repo, payload)
+                    self.assertEqual(cfg_path.read_bytes(), original_bytes)
+
+            # Forced validate_config() failure on candidate config leaves file unchanged.
+            real_validate = validate_config
+
+            def fail_on_medium(candidate) -> None:
+                if candidate.auto_merge == "medium":
+                    raise ConfigError("forced candidate failure")
+                real_validate(candidate)
+
+            with patch("factory_core.config.validate_config", side_effect=fail_on_medium):
+                with self.assertRaises(ConfigError):
+                    update_config_settings(repo, {"auto_merge": "medium"})
+            self.assertEqual(cfg_path.read_bytes(), original_bytes)
+
+            # Missing .factory/config raises ConfigError.
+            missing_repo = Path(tmp) / "missing"
+            missing_repo.mkdir()
+            subprocess.run(["git", "-C", str(missing_repo), "init", "-q", "-b", "main"], check=True)
+            with self.assertRaises(ConfigError):
+                update_config_settings(missing_repo, {"auto_merge": "low"})
+
+        # Already-invalid .factory/config raises ConfigError without rewriting bytes.
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_repo = self._init_repo(tmp, "base=main\nauto_merge=invalid\n")
+            bad_path = bad_repo / ".factory" / "config"
+            bad_bytes = bad_path.read_bytes()
+            with self.assertRaises(ConfigError):
+                update_config_settings(bad_repo, {"auto_merge": "low"})
+            self.assertEqual(bad_path.read_bytes(), bad_bytes)
+
+    def test_cli_config_set_valid_and_invalid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = self._init_repo(tmp, "base=main\nauto_merge=off\nconcurrency=1\n")
+            cfg_path = repo / ".factory" / "config"
+
+            code, out, err = self._run_cli(["--repo", str(repo), "--json", "config", "set", "auto_merge", "low"])
+            self.assertEqual(code, 0)
+            self.assertEqual(err, "")
+            self.assertEqual(json.loads(out), load_config(repo).to_dict())
+            self.assertEqual(load_config(repo).auto_merge, "low")
+
+            code, out, err = self._run_cli(["--repo", str(repo), "--json", "config", "set", "concurrency", "2"])
+            self.assertEqual(code, 0)
+            self.assertEqual(err, "")
+            self.assertEqual(json.loads(out), load_config(repo).to_dict())
+            self.assertEqual(load_config(repo).concurrency, 2)
+
+            code, out, err = self._run_cli(["--repo", str(repo), "config", "set", "auto_merge", "off"])
+            self.assertEqual(code, 0)
+            self.assertEqual(err, "")
+            self.assertEqual(json.loads(out), load_config(repo).to_dict())
+            self.assertEqual(load_config(repo).auto_merge, "off")
+
+            before_errors = cfg_path.read_bytes()
+            for key, value in (
+                ("protected", "infra/*"),
+                ("auto_merge", "always"),
+                ("concurrency", "3"),
+                ("concurrency", "1.5"),
+            ):
+                with self.subTest(key=key, value=value):
+                    code, _out, err = self._run_cli(["--repo", str(repo), "config", "set", key, value])
+                    self.assertEqual(code, 2)
+                    self.assertTrue(err.startswith("factory:"), f"unexpected stderr: {err!r}")
+                    self.assertEqual(cfg_path.read_bytes(), before_errors)
 
 
 class VerdictTests(unittest.TestCase):
