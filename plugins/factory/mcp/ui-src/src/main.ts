@@ -17,8 +17,62 @@ function renderMarkdown(md: string): string {
   return `<div class="md-body">${safe}</div>`;
 }
 
-function renderInlineMarkdown(md: string): string {
-  const rawHtml = marked.parseInline(md || "", { async: false }) as string;
+function safeHttpUrl(url: unknown): string | null {
+  if (typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
+function deriveIssueUrl(repoUrl: unknown, num: number): string | null {
+  const safe = safeHttpUrl(repoUrl);
+  if (!safe || !Number.isInteger(num) || num <= 0) return null;
+  return `${safe.replace(/\/+$/, "")}/issues/${num}`;
+}
+
+function derivePrUrl(repoUrl: unknown, num: number): string | null {
+  const safe = safeHttpUrl(repoUrl);
+  if (!safe || !Number.isInteger(num) || num <= 0) return null;
+  return `${safe.replace(/\/+$/, "")}/pull/${num}`;
+}
+
+function renderExternalLink(label: string, url: unknown, extraClass = ""): string {
+  const text = esc(label);
+  const safe = safeHttpUrl(url);
+  if (!safe) {
+    return extraClass ? `<span class="${esc(extraClass)}">${text}</span>` : text;
+  }
+  const cls = ["gh-link", extraClass].filter(Boolean).join(" ");
+  return `<a class="${esc(cls)}" href="${esc(safe)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+}
+
+const INLINE_LINKIFY_RE =
+  /(`+)[\s\S]*?\1|!\[[^\]]*\]\([^)]*\)|\[[^\]]*\]\([^)]*\)|<https?:\/\/[^>]+>|https?:\/\/(?:[^\s<>()]|\([^)\s<>]*\))+|\bPR\s?#(\d+)\b|(?<![A-Za-z0-9_/:&])#(\d+)\b/gi;
+
+function linkifyIssuePrRefs(text: string, repoUrl?: string | null): string {
+  const base = safeHttpUrl(repoUrl)?.replace(/\/+$/, "") || null;
+  if (!base || !text) return text;
+  return text.replace(INLINE_LINKIFY_RE, (match, _bt, prNum, issueNum) => {
+    if (prNum) {
+      const url = derivePrUrl(base, Number(prNum));
+      return url ? `[${match}](${url})` : match;
+    }
+    if (issueNum) {
+      const url = deriveIssueUrl(base, Number(issueNum));
+      return url ? `[${match}](${url})` : match;
+    }
+    return match;
+  });
+}
+
+function renderInlineMarkdown(md: string, repoUrl?: string | null): string {
+  const prepared = linkifyIssuePrRefs(md || "", repoUrl);
+  const rawHtml = marked.parseInline(prepared, { async: false }) as string;
   const safe = DOMPurify.sanitize(rawHtml, {
     ALLOWED_URI_REGEXP: /^(?:https?|mailto):/i,
   });
@@ -30,6 +84,7 @@ type DrawerTab = "summary" | "attention" | "spec" | "reviews" | "rounds" | "issu
 
 interface RepoSnapshot {
   repo: string;
+  repo_url?: string | null;
   root: string;
   config: any;
   jobs: any[];
@@ -81,6 +136,7 @@ let drawerTab: DrawerTab = "summary";
 let drawerLoading = false;
 let drawerDetail: any | null = null;
 let selectedPipelineIssue: number | null = null;
+let selectedQueuedNode: { issue: number; title: string; issue_url: string | null } | null = null;
 
 function esc(s: unknown): string {
   return String(s ?? "")
@@ -190,6 +246,7 @@ async function openJobDrawer(issue: number, tab: DrawerTab = "summary"): Promise
   drawerLoading = true;
   drawerDetail = null;
   selectedPipelineIssue = issue;
+  selectedQueuedNode = null;
   render();
   try {
     const res: any = await app.callServerTool({
@@ -388,8 +445,8 @@ function renderOverview(repo: RepoSnapshot): string {
             <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;background:var(--bg-2);border:1px solid var(--bd-1);border-radius:6px">
               <div>
                 <span class="pill ${stageTone(a.stage)}">${esc(a.stage)}</span>
-                <strong>#${a.issue}</strong> ${esc(a.title)}
-                ${a.pr ? `<span class="pill">PR #${a.pr}</span>` : ""}
+                <strong>${renderExternalLink(`#${a.issue}`, a.issue_url)}</strong> ${esc(a.title)}
+                ${a.pr ? renderExternalLink(`PR #${a.pr}`, a.pr_url, "pill") : ""}
               </div>
               <button class="primary" data-inspect-issue="${a.issue}" data-inspect-tab="attention">Inspect Full Thread</button>
             </div>`,
@@ -411,12 +468,12 @@ function renderOverview(repo: RepoSnapshot): string {
             return `
               <div class="job-card" data-inspect-issue="${j.issue}" data-inspect-tab="summary">
                 <div class="job-head">
-                  <div class="job-title">#${j.issue} ${esc(j.title)}</div>
+                  <div class="job-title">${renderExternalLink(`#${j.issue}`, j.issue_url)} ${esc(j.title)}</div>
                   <span class="pill ${stageTone(j.stage)}">${esc(j.stage)}</span>
                 </div>
                 <div class="job-meta">
                   <span>round ${j.round}/${repo.config?.max_rounds || 3}</span>
-                  ${j.pr ? `<span class="pill">PR #${j.pr}</span>` : ""}
+                  ${j.pr ? renderExternalLink(`PR #${j.pr}`, j.pr_url, "pill") : ""}
                   ${j.risk ? `<span class="pill ${j.risk === "high" ? "bad" : j.risk === "medium" ? "warn" : "ok"}">risk: ${esc(j.risk)}</span>` : ""}
                   ${(j.surfaces || []).map((s: string) => `<span class="pill">${esc(s)}</span>`).join("")}
                   ${aa ? `<span class="pill info"><span class="dot working"></span>${esc(aa.name)}</span>` : ""}
@@ -481,13 +538,13 @@ function renderBoard(repo: RepoSnapshot): string {
                     <div class="event-top">
                       <span>
                         <span class="pill info">${esc(ev.type)}</span>
-                        ${ev.issue ? `<strong style="margin-left:6px">#${ev.issue}</strong>` : ""}
+                        ${Number(ev.issue) > 0 ? `<strong style="margin-left:6px">${renderExternalLink(`#${ev.issue}`, deriveIssueUrl(repo.repo_url, Number(ev.issue)))}</strong>` : ""}
                         ${ev.agent || ev.source ? `<span style="margin-left:6px">${esc(ev.agent || ev.source)}</span>` : ""}
                         ${ev.model ? `<span class="pill" style="margin-left:4px">${esc(ev.model)}</span>` : ""}
                       </span>
                       <span>${esc(ev.ts || "")}</span>
                     </div>
-                    ${detail ? `<div style="font-size:12px;color:var(--fg-1)">${renderInlineMarkdown(String(detail))}</div>` : ""}
+                    ${detail ? `<div style="font-size:12px;color:var(--fg-1)">${renderInlineMarkdown(String(detail), repo.repo_url)}</div>` : ""}
                   </div>`;
               })
               .join("")
@@ -517,7 +574,7 @@ function renderMembers(repo: RepoSnapshot): string {
               <div style="font-size:12px;color:var(--fg-2)">${esc(m.role)} · stage <code>${esc(m.stage)}</code></div>
               ${
                 m.active_job
-                  ? `<div class="pill info">Working on #${m.active_job.issue} (r${m.active_job.round})</div>`
+                  ? `<div class="pill info">Working on ${renderExternalLink(`#${m.active_job.issue}`, m.active_job.issue_url)} (r${m.active_job.round})</div>`
                   : `<div style="font-size:11px;color:var(--fg-3)">Status: ${esc(m.status)}${m.last_seen ? ` · last ${esc(m.last_seen)}` : ""}</div>`
               }
               <div style="font-size:11px;color:var(--fg-2);display:flex;justify-content:space-between">
@@ -535,7 +592,11 @@ function renderGraph(repo: RepoSnapshot): string {
   const jobs = repo.jobs || [];
   const focusJob =
     jobs.find((j) => j.issue === selectedPipelineIssue) || jobs[jobs.length - 1] || null;
+  const queuedBanner = selectedQueuedNode
+    ? `<div class="banner" id="queued-node-banner">Queued issue ${renderExternalLink(`#${selectedQueuedNode.issue}`, selectedQueuedNode.issue_url)}${selectedQueuedNode.title ? ` — ${esc(selectedQueuedNode.title)}` : ""} (not started yet).</div>`
+    : "";
   return `
+    ${queuedBanner}
     <div class="section-title">
       <span>Issue Dependency DAG (${repo.dag ? `${repo.dag.nodes.length} issues, ${repo.dag.edges.length} edges` : "not loaded"})</span>
       <button id="btn-dag-inline">Refresh DAG from GitHub</button>
@@ -551,9 +612,19 @@ function renderGraph(repo: RepoSnapshot): string {
       <span>Stage Execution Pipeline</span>
       ${
         jobs.length
-          ? `<select id="pipeline-job-select">
-              ${jobs.map((j) => `<option value="${j.issue}" ${focusJob && focusJob.issue === j.issue ? "selected" : ""}>#${j.issue} (${esc(j.stage)}) — ${esc(j.title).slice(0, 42)}</option>`).join("")}
-            </select>`
+          ? `<span class="pipeline-controls">
+              <select id="pipeline-job-select">
+                ${jobs.map((j) => `<option value="${j.issue}" ${focusJob && focusJob.issue === j.issue ? "selected" : ""}>#${j.issue} (${esc(j.stage)}) — ${esc(j.title).slice(0, 42)}</option>`).join("")}
+              </select>
+              ${
+                focusJob
+                  ? `<span class="pipeline-links">
+                      ${renderExternalLink(`#${focusJob.issue}`, focusJob.issue_url, "pill")}
+                      ${focusJob.pr ? renderExternalLink(`PR #${focusJob.pr}`, focusJob.pr_url, "pill") : ""}
+                    </span>`
+                  : ""
+              }
+            </span>`
           : ""
       }
     </div>
@@ -588,7 +659,7 @@ function renderDrawer(): string {
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">
         <span class="pill ${stageTone(st.stage)}">stage: ${esc(st.stage)}</span>
         <span class="pill">round ${st.round}</span>
-        ${st.pr ? `<span class="pill">PR #${st.pr}</span>` : ""}
+        ${st.pr ? renderExternalLink(`PR #${st.pr}`, drawerDetail.pr_url, "pill") : ""}
         ${st.risk ? `<span class="pill">risk: ${esc(st.risk)}</span>` : ""}
         <span class="pill">tokens: ${fmtTokens(drawerDetail.cost?.total_tokens || 0)}</span>
         <button data-open-file="${esc(drawerDetail.root)}/.factory/config">Open .factory/config</button>
@@ -667,7 +738,7 @@ function renderDrawer(): string {
       <div class="drawer">
         <div class="drawer-head">
           <div>
-            <strong>#${st.issue} — ${esc(st.title)}</strong>
+            <strong>${renderExternalLink(`#${st.issue}`, drawerDetail.issue_url)} — ${esc(st.title)}</strong>
             <div style="font-size:11px;color:var(--fg-2)">${esc(drawerDetail.repo)} · branch <code>${esc(st.branch || "")}</code></div>
           </div>
           <button id="drawer-close">Close</button>
@@ -749,6 +820,7 @@ function render(): void {
     selectedRepoRoot = (e.target as HTMLSelectElement).value;
     boardFilterIssue = "all";
     selectedPipelineIssue = null;
+    selectedQueuedNode = null;
     render();
   });
   root.querySelector("#btn-refresh")?.addEventListener("click", () => refreshSnapshot(false));
@@ -791,11 +863,18 @@ function render(): void {
   root.querySelectorAll<SVGElement>(".dag-node").forEach((el) => {
     el.addEventListener("click", () => {
       const issue = Number(el.dataset.issue);
-      const hasJob = currentRepo()?.jobs.some((j) => j.issue === issue);
+      const repo = currentRepo();
+      const hasJob = repo?.jobs.some((j) => j.issue === issue);
       if (hasJob) {
         openJobDrawer(issue, "summary");
       } else {
-        statusFlash = `Issue #${issue} is queued in the DAG (not started yet).`;
+        const node = repo?.dag?.nodes?.find((n) => n.issue === issue);
+        selectedQueuedNode = {
+          issue,
+          title: String(node?.title || ""),
+          issue_url: safeHttpUrl(node?.issue_url),
+        };
+        statusFlash = null;
         render();
       }
     });
@@ -822,12 +901,13 @@ function render(): void {
       if (btn.dataset.openFile) openFileInPane(btn.dataset.openFile);
     });
   });
-  // Route external Markdown links cleanly through Antigravity's openLink bridge.
-  root.querySelectorAll<HTMLAnchorElement>(".md-body a[href], .md-inline a[href]").forEach((a) => {
+  // Route external Markdown and GitHub links cleanly through Antigravity's openLink bridge.
+  root.querySelectorAll<HTMLAnchorElement>(".md-body a[href], .md-inline a[href], a.gh-link[href]").forEach((a) => {
     a.addEventListener("click", (e) => {
       const href = a.getAttribute("href") || "";
       if (/^https?:\/\//i.test(href)) {
         e.preventDefault();
+        e.stopPropagation();
         app.openLink({ url: href });
       }
     });
@@ -855,6 +935,7 @@ app.ontoolresult = (result: any) => {
   if (result?.structuredContent) {
     snapshot = result.structuredContent as WorkspaceSnapshot;
     selectedRepoRoot = snapshot.active_repo;
+    selectedQueuedNode = null;
     if (snapshot.initial_tab) activeTab = snapshot.initial_tab;
     render();
     if (snapshot.initial_issue) {

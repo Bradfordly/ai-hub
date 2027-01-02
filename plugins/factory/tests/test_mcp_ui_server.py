@@ -9,8 +9,15 @@ import unittest
 from pathlib import Path
 
 from factory_core.config import load_config
-from factory_core.state import JobStore, atomic_write_text
-from mcp.factory_ui_server import APP_MIME, APP_URI, FactoryMcpServer, discover_factory_repos
+from factory_core.state import JobStore, atomic_write_json, atomic_write_text
+from mcp.factory_ui_server import (
+    APP_MIME,
+    APP_URI,
+    FactoryMcpServer,
+    build_repo_snapshot,
+    discover_factory_repos,
+    get_job_detail,
+)
 
 
 def _init_repo(tmp: str, name: str = "sample") -> Path:
@@ -92,6 +99,190 @@ class FactoryMcpServerTests(unittest.TestCase):
                 }
             )["result"]["structuredContent"]
             self.assertEqual(detail["artifacts"]["escalation_md"], long_esc)
+
+    def test_snapshot_and_job_detail_github_urls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _init_repo(tmp, "gh-demo")
+            subprocess.run(
+                ["git", "-C", str(repo), "remote", "add", "origin", "https://github.com/octo/demo.git"],
+                check=True,
+            )
+            cfg = load_config(repo)
+            store = JobStore(cfg)
+
+            st10 = store.create_job(10, "Escalated feature", "octocat", "> body")
+            st10["stage"] = "needs-human"
+            st10["pr"] = 77
+            st10["active_agent"] = {
+                "name": "factory-builder",
+                "status": "working",
+                "updated_at": "2027-01-01T00:00:00Z",
+            }
+            store.save_job(st10)
+
+            st11 = store.create_job(11, "In progress without PR", "octocat", "> body")
+            st11["stage"] = "build"
+            store.save_job(st11)
+
+            # Seed pre-existing dag-cache.json whose nodes omit URL fields (plus one pre-populated node).
+            atomic_write_json(
+                cfg.jobs_dir / "dag-cache.json",
+                {
+                    "nodes": [
+                        {"issue": 10, "title": "Escalated feature", "status": "needs-human", "depends_on": [], "unmet": []},
+                        {"issue": 11, "title": "In progress without PR", "status": "build", "depends_on": [], "unmet": []},
+                        {"issue": 12, "title": "Queued with PR", "status": "ready", "depends_on": [], "unmet": [], "pr": 88},
+                        {"issue": 13, "title": "Queued without PR", "status": "ready", "depends_on": [10], "unmet": [10]},
+                        {
+                            "issue": 14,
+                            "title": "Already linked",
+                            "status": "ready",
+                            "depends_on": [],
+                            "unmet": [],
+                            "issue_url": "https://github.com/octo/demo/issues/14",
+                            "pr_url": "https://github.com/octo/demo/pull/90",
+                        },
+                    ],
+                    "edges": [{"from": 10, "to": 13}],
+                    "cycles": [],
+                },
+            )
+
+            snap = build_repo_snapshot(repo)
+            base = "https://github.com/octo/demo"
+            self.assertEqual(snap["repo_url"], base)
+
+            jobs = {j["issue"]: j for j in snap["jobs"]}
+            self.assertEqual(jobs[10]["issue_url"], f"{base}/issues/10")
+            self.assertEqual(jobs[10]["pr_url"], f"{base}/pull/77")
+            self.assertEqual(jobs[11]["issue_url"], f"{base}/issues/11")
+            self.assertIsNone(jobs[11]["pr_url"])
+
+            self.assertEqual(len(snap["needs_attention"]), 1)
+            attn = snap["needs_attention"][0]
+            self.assertEqual(attn["issue"], 10)
+            self.assertEqual(attn["issue_url"], f"{base}/issues/10")
+            self.assertEqual(attn["pr_url"], f"{base}/pull/77")
+
+            members = {m["name"]: m for m in snap["members"]}
+            active_job = members["factory-builder"]["active_job"]
+            self.assertIsNotNone(active_job)
+            self.assertEqual(active_job["issue_url"], f"{base}/issues/10")
+            self.assertEqual(active_job["pr_url"], f"{base}/pull/77")
+            self.assertIsNone(members["factory-intake"]["active_job"])
+
+            nodes = {n["issue"]: n for n in snap["dag"]["nodes"]}
+            self.assertEqual(nodes[10]["issue_url"], f"{base}/issues/10")
+            self.assertEqual(nodes[10]["pr_url"], f"{base}/pull/77")
+            self.assertEqual(nodes[11]["issue_url"], f"{base}/issues/11")
+            self.assertIsNone(nodes[11]["pr_url"])
+            self.assertEqual(nodes[12]["issue_url"], f"{base}/issues/12")
+            self.assertEqual(nodes[12]["pr_url"], f"{base}/pull/88")
+            self.assertEqual(nodes[13]["issue_url"], f"{base}/issues/13")
+            self.assertIsNone(nodes[13]["pr_url"])
+            self.assertEqual(nodes[14]["issue_url"], f"{base}/issues/14")
+            self.assertEqual(nodes[14]["pr_url"], f"{base}/pull/90")
+
+            detail10 = get_job_detail(str(repo), 10)
+            self.assertEqual(detail10["repo_url"], base)
+            self.assertEqual(detail10["issue_url"], f"{base}/issues/10")
+            self.assertEqual(detail10["pr_url"], f"{base}/pull/77")
+
+            detail11 = get_job_detail(str(repo), 11)
+            self.assertEqual(detail11["repo_url"], base)
+            self.assertEqual(detail11["issue_url"], f"{base}/issues/11")
+            self.assertIsNone(detail11["pr_url"])
+
+            srv = FactoryMcpServer(search_roots=[Path(tmp)])
+            rpc_detail = srv.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 7,
+                    "method": "tools/call",
+                    "params": {"name": "factory_get_job_detail", "arguments": {"repo": str(repo), "issue": 10}},
+                }
+            )["result"]["structuredContent"]
+            self.assertEqual(rpc_detail["repo_url"], base)
+            self.assertEqual(rpc_detail["issue_url"], f"{base}/issues/10")
+            self.assertEqual(rpc_detail["pr_url"], f"{base}/pull/77")
+
+    def test_snapshot_and_job_detail_local_repo_urls_are_none(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _init_repo(tmp, "local-only")
+            cfg = load_config(repo)
+            store = JobStore(cfg)
+
+            st20 = store.create_job(20, "Local job", "localdev", "> body")
+            st20["stage"] = "needs-human"
+            st20["pr"] = 55
+            st20["active_agent"] = {
+                "name": "factory-builder",
+                "status": "working",
+                "updated_at": "2027-01-01T00:00:00Z",
+            }
+            store.save_job(st20)
+
+            # Even if dag-cache.json contains stale URLs, local-only repo exposes None.
+            atomic_write_json(
+                cfg.jobs_dir / "dag-cache.json",
+                {
+                    "nodes": [
+                        {
+                            "issue": 20,
+                            "title": "Local job",
+                            "status": "needs-human",
+                            "depends_on": [],
+                            "unmet": [],
+                            "issue_url": "https://github.com/stale/repo/issues/20",
+                            "pr_url": "https://github.com/stale/repo/pull/55",
+                        }
+                    ],
+                    "edges": [],
+                    "cycles": [],
+                },
+            )
+
+            snap = build_repo_snapshot(repo)
+            self.assertIsNone(snap["repo_url"])
+            self.assertIsNone(snap["jobs"][0]["issue_url"])
+            self.assertIsNone(snap["jobs"][0]["pr_url"])
+            self.assertIsNone(snap["needs_attention"][0]["issue_url"])
+            self.assertIsNone(snap["needs_attention"][0]["pr_url"])
+
+            members = {m["name"]: m for m in snap["members"]}
+            self.assertIsNone(members["factory-builder"]["active_job"]["issue_url"])
+            self.assertIsNone(members["factory-builder"]["active_job"]["pr_url"])
+
+            node = snap["dag"]["nodes"][0]
+            self.assertIsNone(node["issue_url"])
+            self.assertIsNone(node["pr_url"])
+
+            detail = get_job_detail(str(repo), 20)
+            self.assertIsNone(detail["repo_url"])
+            self.assertIsNone(detail["issue_url"])
+            self.assertIsNone(detail["pr_url"])
+
+            srv = FactoryMcpServer(search_roots=[Path(tmp)])
+            rpc_detail = srv.handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 8,
+                    "method": "tools/call",
+                    "params": {"name": "factory_get_job_detail", "arguments": {"repo": str(repo), "issue": 20}},
+                }
+            )["result"]["structuredContent"]
+            self.assertIsNone(rpc_detail["repo_url"])
+            self.assertIsNone(rpc_detail["issue_url"])
+            self.assertIsNone(rpc_detail["pr_url"])
+
+    def test_ui_bundle_routes_github_links_through_open_link(self) -> None:
+        srv = FactoryMcpServer()
+        html = srv.handle_request({"jsonrpc": "2.0", "id": 9, "method": "resources/read", "params": {"uri": APP_URI}})[
+            "result"
+        ]["contents"][0]["text"]
+        self.assertIn("openLink", html)
+        self.assertIn("stopPropagation", html)
+        self.assertIn("gh-link", html)
 
     def test_stdio_launcher_end_to_end(self) -> None:
         plugin_root = Path(__file__).resolve().parent.parent

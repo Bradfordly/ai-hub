@@ -421,12 +421,54 @@ svg.dag text { font-family: var(--font); fill: var(--fg-1); }
   text-decoration: underline;
 }
 
+a.gh-link {
+  color: var(--info-fg);
+  text-decoration: none;
+  cursor: pointer;
+}
+a.gh-link:hover,
+a.gh-link:focus-visible {
+  text-decoration: underline;
+}
+a.gh-link:focus-visible {
+  outline: 2px solid var(--info-fg);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+a.pill.gh-link {
+  background: var(--info-bg);
+  color: var(--info-fg);
+  text-decoration: none;
+}
+a.pill.gh-link:hover,
+a.pill.gh-link:focus-visible {
+  box-shadow: 0 0 0 1px var(--info-fg);
+  text-decoration: none;
+}
+.pipeline-controls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.pipeline-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .banner {
   padding: 8px 12px;
   border-radius: 6px;
   font-size: 12px;
   background: var(--info-bg);
   color: var(--info-fg);
+}
+.banner a.gh-link {
+  text-decoration: underline;
+  font-weight: 600;
 }
 .empty {
   color: var(--fg-2);
