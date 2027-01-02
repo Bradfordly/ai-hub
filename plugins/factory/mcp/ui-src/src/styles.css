@@ -459,6 +459,43 @@ a.pill.gh-link:focus-visible {
   gap: 4px;
 }
 
+.pipeline-connector-active {
+  stroke-dasharray: 4 3;
+  animation: pipeline-flow 0.9s linear infinite;
+}
+
+.pipeline-node-active {
+  animation: pipeline-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes pipeline-flow {
+  from { stroke-dashoffset: 14; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes pipeline-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 0 0 transparent);
+    stroke-opacity: 1;
+  }
+  50% {
+    filter: drop-shadow(0 0 5px var(--info-fg));
+    stroke-opacity: 0.72;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-connector-active {
+    animation: none;
+    stroke-dasharray: none;
+  }
+  .pipeline-node-active {
+    animation: none;
+    filter: none;
+    stroke-opacity: 1;
+  }
+}
+
 .banner {
   padding: 8px 12px;
   border-radius: 6px;

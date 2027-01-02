@@ -118,6 +118,18 @@ const STAGE_ORDER = [
   "done",
 ];
 
+// Keep aligned with plugins/factory/factory_core/state.py ACTIVE_STAGES.
+const ACTIVE_STAGES = new Set([
+  "intake",
+  "spec",
+  "build",
+  "gate",
+  "review",
+  "triage",
+  "decide",
+  "merge",
+]);
+
 const app = new App({ name: "Software Factory", version: "2.0.0" }, {});
 
 let snapshot: WorkspaceSnapshot | null = null;
@@ -399,23 +411,55 @@ function renderDagSvg(dag: { nodes: any[]; edges: any[]; cycles: any[] }): strin
 function renderPipelineSvg(job: any): string {
   const stage = String(job.stage || "intake");
   const idx = STAGE_ORDER.indexOf(stage);
+  const isJobActive = ACTIVE_STAGES.has(stage) && idx >= 0;
+  const isDone = stage === "done";
   const w = 96;
   const gap = 14;
   const totalW = STAGE_ORDER.length * (w + gap);
-  const parts: string[] = [];
+  const parts: string[] = [
+    `<defs>
+      <marker id="pipeline-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--fg-2)" />
+      </marker>
+      <marker id="pipeline-arrow-active" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--info-fg)" />
+      </marker>
+      <marker id="pipeline-arrow-past" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--ok-fg)" />
+      </marker>
+    </defs>`,
+  ];
   STAGE_ORDER.forEach((s, i) => {
     const x = 8 + i * (w + gap);
-    const active = s === stage;
-    const past = idx > i || stage === "done";
+    const active = isJobActive && s === stage;
+    const past = isDone || idx > i;
+    const isCurrent = s === stage;
     const stroke = active ? "var(--info-fg)" : past ? "var(--ok-fg)" : "var(--bd-1)";
     const fill = active ? "var(--info-bg)" : past ? "var(--ok-bg)" : "var(--bg-3)";
+    const rectClass = active ? ' class="pipeline-node-active"' : "";
     if (i < STAGE_ORDER.length - 1) {
-      parts.push(`<line x1="${x + w}" y1="24" x2="${x + w + gap}" y2="24" stroke="var(--bd-1)" stroke-width="1.5" />`);
+      const connActive = isJobActive && i === idx - 1;
+      const connPast = isDone || idx > i + 1;
+      const connClass = connActive ? ' class="pipeline-connector-active"' : "";
+      const connStroke = connActive
+        ? "var(--info-fg)"
+        : connPast
+          ? "var(--ok-fg)"
+          : "var(--bd-1)";
+      const connWidth = connActive ? 2 : 1.5;
+      const markerEnd = connActive
+        ? 'marker-end="url(#pipeline-arrow-active)"'
+        : connPast
+          ? 'marker-end="url(#pipeline-arrow-past)"'
+          : 'marker-end="url(#pipeline-arrow)"';
+      parts.push(
+        `<line${connClass} x1="${x + w}" y1="24" x2="${x + w + gap - 1}" y2="24" stroke="${connStroke}" stroke-width="${connWidth}" ${markerEnd} />`,
+      );
     }
     parts.push(`
       <g>
-        <rect x="${x}" y="8" width="${w}" height="32" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="${active ? 2 : 1.2}" />
-        <text x="${x + w / 2}" y="28" text-anchor="middle" font-size="11" font-weight="${active ? 700 : 500}">${s}</text>
+        <rect${rectClass} x="${x}" y="8" width="${w}" height="32" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="${isCurrent ? 2 : 1.2}" />
+        <text x="${x + w / 2}" y="28" text-anchor="middle" font-size="11" font-weight="${isCurrent ? 700 : 500}">${s}</text>
       </g>
     `);
   });
@@ -598,17 +642,6 @@ function renderGraph(repo: RepoSnapshot): string {
   return `
     ${queuedBanner}
     <div class="section-title">
-      <span>Issue Dependency DAG (${repo.dag ? `${repo.dag.nodes.length} issues, ${repo.dag.edges.length} edges` : "not loaded"})</span>
-      <button id="btn-dag-inline">Refresh DAG from GitHub</button>
-    </div>
-    <div class="graph-box">
-      ${
-        repo.dag
-          ? renderDagSvg(repo.dag)
-          : `<div class="empty">Click <strong>Refresh DAG from GitHub</strong> to load live <code>Depends on #N</code> and GitHub <code>blockedBy</code> dependencies for <code>${esc(repo.repo)}</code>.</div>`
-      }
-    </div>
-    <div class="section-title" style="margin-top:6px">
       <span>Stage Execution Pipeline</span>
       ${
         jobs.length
@@ -619,6 +652,7 @@ function renderGraph(repo: RepoSnapshot): string {
               ${
                 focusJob
                   ? `<span class="pipeline-links">
+                      <span class="pill ${stageTone(String(focusJob.stage || "intake"))}">${esc(focusJob.stage || "intake")}</span>
                       ${renderExternalLink(`#${focusJob.issue}`, focusJob.issue_url, "pill")}
                       ${focusJob.pr ? renderExternalLink(`PR #${focusJob.pr}`, focusJob.pr_url, "pill") : ""}
                     </span>`
@@ -630,6 +664,17 @@ function renderGraph(repo: RepoSnapshot): string {
     </div>
     <div class="graph-box">
       ${focusJob ? renderPipelineSvg(focusJob) : `<div class="empty">No job selected.</div>`}
+    </div>
+    <div class="section-title" style="margin-top:6px">
+      <span>Issue Dependency DAG (${repo.dag ? `${repo.dag.nodes.length} issues, ${repo.dag.edges.length} edges` : "not loaded"})</span>
+      <button id="btn-dag-inline">Refresh DAG from GitHub</button>
+    </div>
+    <div class="graph-box">
+      ${
+        repo.dag
+          ? renderDagSvg(repo.dag)
+          : `<div class="empty">Click <strong>Refresh DAG from GitHub</strong> to load live <code>Depends on #N</code> and GitHub <code>blockedBy</code> dependencies for <code>${esc(repo.repo)}</code>.</div>`
+      }
     </div>
   `;
 }
