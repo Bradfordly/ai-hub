@@ -1,0 +1,11 @@
+base=main
+auto_merge=off
+ci=required
+merge_method=squash
+concurrency=1
+max_rounds=3
+ui_lens=off
+retro_pr=on
+budget_tokens=20000000
+budget_agents=25
+budget_seconds=1800
