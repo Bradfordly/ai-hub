@@ -1,30 +1,29 @@
 #!/usr/bin/env bash
-# Scaffold a consumer repo with ai-hub's starter files. Existing files are left untouched.
+# Scaffold Antigravity starter files into a repository without overwriting existing files.
 #
+# Usage:
 #   scripts/new-project.sh <target-dir>
 set -euo pipefail
 
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
-TEMPLATE="$REPO/templates/project"
-target="${1:?usage: new-project.sh <target-dir>}"
-mkdir -p "$target"
+if [ "$#" -ne 1 ]; then
+  echo "usage: $0 <target-dir>" >&2
+  exit 2
+fi
 
-while IFS= read -r -d '' src; do
-  rel="${src#"$TEMPLATE"/}"
-  dest="$target/$rel"
-  if [ -e "$dest" ]; then
-    echo "kept     $rel (already exists)"
-  else
-    mkdir -p "$(dirname "$dest")"
-    cp "$src" "$dest"
-    echo "created  $rel"
-  fi
-done < <(find "$TEMPLATE" -type f -print0)
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+TARGET="$1"
+
+mkdir -p "$TARGET"
+if [ -e "$TARGET/AGENTS.md" ]; then
+  echo "kept existing $TARGET/AGENTS.md"
+else
+  cp "$REPO/templates/project/AGENTS.md" "$TARGET/AGENTS.md"
+  echo "created $TARGET/AGENTS.md"
+fi
 
 cat <<EOF
 
-Next steps in $target:
-  1. Fill in the TODOs in AGENTS.md (stack, public surface, commands).
-  2. Install the hub if this machine doesn't have it: $REPO/scripts/bootstrap.sh
-  3. Open Claude Code there, trust the folder, and run /setup-matt-pocock-skills once.
+Next steps in $TARGET:
+  1. Fill in stack, commands, public surface, and security rules in AGENTS.md.
+  2. Run /factory-setup to configure .factory/config, .factory/checks.sh, and GitHub labels.
 EOF

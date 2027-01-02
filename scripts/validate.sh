@@ -1,112 +1,90 @@
 #!/usr/bin/env bash
-# Lint the hub: skill and agent frontmatter, then the Claude Code plugin manifests.
-# Covers each plugin under plugins/, whether or not the marketplace lists it.
-# Exits non-zero on the first category of failure. Run before every commit.
+# Validate the Antigravity-native ai-hub repository:
+#   1. Plugin manifest (plugin.json) and hooks.json schema checks
+#   2. Skill, rule, and agent frontmatter checks (and preload resolution)
+#   3. Project-leakage check (no consumer repo names in plugin files)
+#   4. PreToolUse guard hook fixture tests
+#   5. Python factory_core unit test suite
+#   6. Top-level-await syntax compilation of workflows/factory_run.py
 set -euo pipefail
 shopt -s nullglob
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+PLUGIN="$REPO/plugins/factory"
 fail=0
 err() { echo "error: $*" >&2; fail=1; }
 
-# Print the value of frontmatter field $2 in file $1 (first match only).
 field() { sed -n '/^---$/,/^---$/{s/^'"$2"': *//p;}' "$1" | head -n1; }
-
-# Print each entry of agent $1's skills: list.
 preloads() { sed -n '/^---$/,/^---$/p' "$1" | sed -n '/^skills:/,/^[^ ]/s/^  *- *//p'; }
 
-# An installed copy of plugin $1 (the newest), or nothing. Its skills are <root>/skills/**/<name>/SKILL.md.
-installed() { find "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" -mindepth 3 -maxdepth 3 -path "*/$1/*" -type d 2>/dev/null | sort -V | tail -n1; }
+# 1. Validate plugin.json, hooks.json, mcp_config.json, and bundled MCP App UI
+python3 - "$PLUGIN/plugin.json" "$PLUGIN/hooks.json" "$PLUGIN/mcp_config.json" "$PLUGIN/mcp/ui/app.html" <<'PY' || fail=1
+import json, re, sys
+from pathlib import Path
 
-# Check preload $3 of agent $2 in plugin $1. A bare name is the plugin's own skill; anything else
-# must be written <plugin>:<skill>, because a bare name can load a Claude Code skill of the same
-# name instead. A skill with disable-model-invocation can't be preloaded at all.
-check_preload() {
-  local root="$1" agent="$2" skill="$3" plugin upstream file
-  case "$skill" in
-    *:*)
-      plugin="${skill%%:*}"
-      grep -q "\"name\": *\"$plugin\"" <(sed -n '/"dependencies"/,/]/p' "$root/.claude-plugin/plugin.json") ||
-        err "$agent: preloads $skill, but plugin.json doesn't depend on $plugin"
-      upstream="$(installed "$plugin")"
-      [ -n "$upstream" ] || { echo "$plugin isn't installed; skipped checking $skill" >&2; return 0; }
-      file="$(find "$upstream/skills" -path "*/${skill#*:}/SKILL.md" 2>/dev/null | head -n1)"
-      [ -n "$file" ] || { err "$agent: $plugin has no skill ${skill#*:}"; return 0; } ;;
-    *)
-      for file in "$root/rules/$skill/SKILL.md" "$root/skills/$skill/SKILL.md"; do [ -f "$file" ] && break; done
-      [ -f "$file" ] || { err "$agent: this plugin has no skill $skill; write another plugin's as <plugin>:<skill>"; return 0; } ;;
+plugin_path, hooks_path, mcp_path, ui_path = [Path(p) for p in sys.argv[1:5]]
+manifest = json.loads(plugin_path.read_text(encoding="utf-8"))
+if manifest.get("name") != "factory":
+    sys.exit(f"error: plugin.json name must be 'factory', got {manifest.get('name')!r}")
+ver = str(manifest.get("version", ""))
+if not re.match(r"^\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$", ver):
+    sys.exit(f"error: plugin.json version must be valid SemVer, got {ver!r}")
+hooks = json.loads(hooks_path.read_text(encoding="utf-8"))
+if not isinstance(hooks, dict) or not hooks:
+    sys.exit("error: hooks.json must be a non-empty JSON object")
+mcp = json.loads(mcp_path.read_text(encoding="utf-8"))
+if not isinstance(mcp.get("mcpServers"), dict) or not mcp["mcpServers"]:
+    sys.exit("error: mcp_config.json must declare at least one mcpServer")
+if not ui_path.is_file() or ui_path.stat().st_size == 0:
+    sys.exit(f"error: missing or empty MCP App bundle at {ui_path}")
+if ui_path.stat().st_size >= 10 * 1024 * 1024:
+    sys.exit(f"error: MCP App bundle exceeds 10 MiB limit: {ui_path}")
+PY
+
+# 2. Skills and rules frontmatter checks
+while IFS= read -r -d '' skill_md; do
+  dir="$(basename "$(dirname "$skill_md")")"
+  [ "$(field "$skill_md" name)" = "$dir" ] || err "$skill_md: name must equal '$dir'"
+  [ -n "$(field "$skill_md" description)" ] || err "$skill_md: missing description"
+done < <(find "$PLUGIN/skills" "$PLUGIN/rules" -mindepth 2 -maxdepth 2 -name SKILL.md -print0 2>/dev/null)
+
+# 3. Agent frontmatter checks (name, description, valid Antigravity model tier, local rule preloads)
+for agent in "$PLUGIN"/agents/*.md; do
+  base="$(basename "$agent" .md)"
+  [ "$(field "$agent" name)" = "$base" ] || err "$agent: name must equal '$base'"
+  [ -n "$(field "$agent" description)" ] || err "$agent: missing description"
+  model="$(field "$agent" model)"
+  case "$model" in
+    pro | flash | flash_lite | inherit) ;;
+    *) err "$agent: model must be one of pro|flash|flash_lite|inherit (got '$model')" ;;
   esac
-  [ "$(field "$file" disable-model-invocation)" != true ] || err "$agent: $skill sets disable-model-invocation, so it can't be preloaded"
-}
-
-roots=()
-for dir in "$REPO"/plugins/*/; do roots+=("${dir%/}"); done
-
-for root in "${roots[@]}"; do
-  # Skills and rules: name matches the directory, and a description exists.
-  while IFS= read -r -d '' skill_md; do
-    dir="$(basename "$(dirname "$skill_md")")"
-    [ "$(field "$skill_md" name)" = "$dir" ] || err "$skill_md: name must equal '$dir'"
-    [ -n "$(field "$skill_md" description)" ] || err "$skill_md: missing description"
-  done < <(find "$root/skills" "$root/rules" -mindepth 2 -maxdepth 2 -name SKILL.md -print0 2>/dev/null)
-
-  # Agents: name matches the filename, description and model are set.
-  for agent in "$root"/agents/*.md; do
-    base="$(basename "$agent" .md)"
-    [ "$(field "$agent" name)" = "$base" ] || err "$agent: name must equal '$base'"
-    [ -n "$(field "$agent" description)" ] || err "$agent: missing description"
-    [ -n "$(field "$agent" model)" ] || err "$agent: set a model (see docs/authoring-agents.md)"
-    while IFS= read -r skill; do
-      [ -z "$skill" ] || check_preload "$root" "${agent#"$REPO"/}" "$skill"
-    done <<< "$(preloads "$agent")"
-  done
+  while IFS= read -r skill; do
+    [ -z "$skill" ] && continue
+    if [ ! -f "$PLUGIN/rules/$skill/SKILL.md" ] && [ ! -f "$PLUGIN/skills/$skill/SKILL.md" ]; then
+      err "$agent: preloads unknown local skill '$skill'"
+    fi
+  done <<< "$(preloads "$agent")"
 done
 
-# No project leakage into the factory's agents, rules, or skills.
-factory="$REPO/plugins/factory"
-leaks="$(grep -rIl -i 'bradfordly-games' "$factory/agents" "$factory/rules" "$factory/skills" | tr '\n' ' ' || true)"
-[ -z "$leaks" ] || err "project-specific name found in agents/rules/skills: $leaks"
+# 4. No consumer project leakage
+leaks="$(grep -rIl -iE 'bradfordly-games|bradfordly-core|forever-layover|forever-bis-checklist' \
+  "$PLUGIN/agents" "$PLUGIN/rules" "$PLUGIN/skills" "$PLUGIN/factory_core" "$PLUGIN/workflows" | tr '\n' ' ' || true)"
+[ -z "$leaks" ] || err "project-specific name found in factory plugin: $leaks"
 
-# The guard hook's fixture tests.
-bash "$REPO/tests/guard/run.sh" >/dev/null || err "tests/guard/run.sh failed; run it for details"
+# 5. Guard hook fixture tests
+bash "$PLUGIN/tests/guard_test.sh" >/dev/null || err "plugins/factory/tests/guard_test.sh failed; run it for details"
 
-# Each plugin's bundled-script fixture tests, when it has them.
-for tests in "$REPO"/plugins/*/tests/run.sh; do
-  sh "$tests" >/dev/null || { err "$tests failed; run it for details"; }
-done
+# 6. Python factory_core & workflow unit tests
+PYTHONPATH="$PLUGIN" python3 -m unittest discover -s "$PLUGIN/tests" -p "test_*.py" -q || \
+  err "Python unit tests failed; run PYTHONPATH=$PLUGIN python3 -m unittest discover -s $PLUGIN/tests -v"
 
-# Plugins track commits: Claude Code versions each install by its commit SHA when no manifest sets one.
-# So no manifest sets a version, and strict validation lets its missing-version warning through.
-manifests=("$REPO/.claude-plugin/marketplace.json")
-for root in "${roots[@]}"; do manifests+=("$root/.claude-plugin/plugin.json"); done
-for manifest in "${manifests[@]}"; do
-  if grep -q '"version"' "$manifest"; then
-    err "$manifest: remove \"version\" so updates track commits; a version pins every install until someone bumps it"
-  fi
-done
-
-# Strict validation of manifest $1 that passes when its only warnings are the missing version.
-# Any error, any other warning, or output this can't read fails, and prints the report.
-validate_manifest() {
-  local out warnings versions
-  out="$(claude plugin validate "$1" --strict 2>&1)" && return 0
-  warnings="$(printf '%s\n' "$out" | sed -n 's/.*Found \([0-9][0-9]*\) warnings\{0,1\}:.*/\1/p' | awk '{n += $1} END {print n + 0}')"
-  versions="$(printf '%s\n' "$out" | grep -c 'version: No version specified' || true)"
-  if [ "$versions" -gt 0 ] && [ "$warnings" -eq "$versions" ] &&
-    ! printf '%s\n' "$out" | grep -q 'Found [0-9][0-9]* errors\{0,1\}:'; then
-    return 0
-  fi
-  printf '%s\n' "$out" >&2
-  return 1
-}
-
-if command -v claude >/dev/null 2>&1; then
-  for manifest in "${manifests[@]}"; do
-    validate_manifest "$manifest" || fail=1
-  done
-else
-  echo "claude CLI not found; skipped plugin manifest validation" >&2
-fi
+# 7. Compile factory_run.py with top-level await enabled (Antigravity run_workflow syntax)
+python3 - "$PLUGIN/workflows/factory_run.py" <<'PY' || err "factory_run.py syntax error"
+import ast, sys
+from pathlib import Path
+src = Path(sys.argv[1]).read_text(encoding="utf-8")
+compile(src, sys.argv[1], "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+PY
 
 [ "$fail" -eq 0 ] && echo "ok"
 exit "$fail"
