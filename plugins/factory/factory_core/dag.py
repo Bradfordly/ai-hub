@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from .github import issue_url, pr_url
+
 # Strip fenced code blocks and inline code spans before scanning for dependency directives.
 FENCED_CODE_RE = re.compile(r"```.*?```", re.DOTALL)
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
@@ -46,12 +48,14 @@ class IssueNode:
     labels: list[str] = field(default_factory=list)
     depends_on: list[int] = field(default_factory=list)
     job_stage: str | None = None
+    pr: int | None = None
 
 
 @dataclass
 class DependencyGraph:
     nodes: dict[int, IssueNode]
     closed_issues: set[int]
+    repo_url: str | None = None
 
     def unmet_dependencies(self, issue: int) -> list[int]:
         node = self.nodes.get(issue)
@@ -158,6 +162,8 @@ class DependencyGraph:
                     "unmet": unmet,
                     "job_stage": node.job_stage,
                     "status": status,
+                    "issue_url": issue_url(self.repo_url, num),
+                    "pr_url": pr_url(self.repo_url, node.pr) if node.pr is not None else None,
                 }
             )
         return {
@@ -172,6 +178,8 @@ def build_dag(
     *,
     closed_issues: set[int] | None = None,
     job_stages: dict[int, str] | None = None,
+    job_prs: dict[int, int | None] | None = None,
+    repo_url: str | None = None,
 ) -> DependencyGraph:
     """Build a DependencyGraph from GitHub issue dicts.
 
@@ -180,6 +188,7 @@ def build_dag(
     """
     closed = set(closed_issues or set())
     stages = job_stages or {}
+    prs = job_prs or {}
     nodes: dict[int, IssueNode] = {}
     for raw in issues:
         num = int(raw["number"])
@@ -200,5 +209,6 @@ def build_dag(
             labels=labels,
             depends_on=deps,
             job_stage=stages.get(num),
+            pr=prs.get(num),
         )
-    return DependencyGraph(nodes=nodes, closed_issues=closed)
+    return DependencyGraph(nodes=nodes, closed_issues=closed, repo_url=repo_url)

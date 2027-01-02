@@ -10,7 +10,15 @@ from . import RefusalError, WaitingError
 from .config import FactoryConfig
 from .dag import DependencyGraph, build_dag
 from .gate import run_gate
-from .github import GitHubClient, format_issue_md, quote_untrusted
+from .github import (
+    GitHubClient,
+    format_issue_md,
+    format_pr_link,
+    issue_url,
+    pr_url,
+    quote_untrusted,
+    repo_web_url,
+)
 from .reaper import reap_workspace
 from .state import (
     ACTIVE_STAGES,
@@ -166,8 +174,20 @@ def can_auto_merge(
 def build_repo_dag(cfg: FactoryConfig, store: JobStore, gh: GitHubClient) -> DependencyGraph:
     issues = gh.list_factory_issues(state="open")
     closed = gh.list_closed_issue_numbers()
-    job_stages = {num: store.load_job(num)["stage"] for num in store.list_issue_numbers()}
-    return build_dag(issues, closed_issues=closed, job_stages=job_stages)
+    job_stages: dict[int, str] = {}
+    job_prs: dict[int, int | None] = {}
+    for num in store.list_issue_numbers():
+        st = store.load_job(num)
+        job_stages[num] = st["stage"]
+        pr = st.get("pr")
+        job_prs[num] = int(pr) if pr else None
+    return build_dag(
+        issues,
+        closed_issues=closed,
+        job_stages=job_stages,
+        job_prs=job_prs,
+        repo_url=repo_web_url(cfg.root),
+    )
 
 
 def active_job_numbers(store: JobStore) -> list[int]:
@@ -201,7 +221,7 @@ def create_job_from_github(cfg: FactoryConfig, store: JobStore, gh: GitHubClient
     trusted = gh.trusted_authors()
     author = str((info.get("author") or {}).get("login", "unknown"))
     title = str(info.get("title", f"Issue #{issue}"))
-    issue_md = format_issue_md(info, trusted)
+    issue_md = format_issue_md(info, trusted, repo_url=repo_web_url(cfg.root))
     state = store.create_job(issue, title, author, issue_md)
     gh.set_stage_label(issue, STAGE_TO_LABEL["intake"])
     return state
@@ -580,6 +600,8 @@ def attempt_merge(cfg: FactoryConfig, store: JobStore, gh: GitHubClient, issue: 
 
     # 3. SELF-HEALING BEFORE auto_merge check (runs even when auto_merge=off!):
     #    3a. Merge conflicts with base branch -> send to builder to rebase/resolve.
+    repo_url = repo_web_url(cfg.root)
+    pr_link = format_pr_link(repo_url, int(pr_num))
     mergeable = str(pr_info.get("mergeable", "")).upper()
     merge_state = str(pr_info.get("mergeStateStatus", "")).upper()
     if mergeable == "CONFLICTING" or merge_state == "DIRTY":
@@ -587,7 +609,7 @@ def attempt_merge(cfg: FactoryConfig, store: JobStore, gh: GitHubClient, issue: 
         if next_round > cfg.max_rounds:
             atomic_write_text(
                 store.job_dir(issue) / "escalation.md",
-                f"# Merge Conflict (Max Rounds Reached)\n\nPR #{pr_num} conflicts with `{cfg.base}`.\n",
+                f"# Merge Conflict (Max Rounds Reached)\n\n{pr_link} conflicts with `{cfg.base}`.\n",
             )
             store.move_stage(issue, "needs-human", source="factory", note="merge conflict at max_rounds")
             gh.set_stage_label(issue, STAGE_TO_LABEL["needs-human"])
@@ -597,7 +619,7 @@ def attempt_merge(cfg: FactoryConfig, store: JobStore, gh: GitHubClient, issue: 
             issue,
             next_round,
             "Base Branch Conflict",
-            f"PR #{pr_num} conflicts with `origin/{cfg.base}`. Merge or rebase onto `origin/{cfg.base}`, re-run checks, and push.",
+            f"{pr_link} conflicts with `origin/{cfg.base}`. Merge or rebase onto `origin/{cfg.base}`, re-run checks, and push.",
         )
         store.move_stage(issue, "build", source="factory", note="self-heal base conflict")
         gh.set_stage_label(issue, STAGE_TO_LABEL["build"])
@@ -621,7 +643,7 @@ def attempt_merge(cfg: FactoryConfig, store: JobStore, gh: GitHubClient, issue: 
                 issue,
                 next_round,
                 "CI Failure",
-                f"GitHub CI failed on PR #{pr_num}: {', '.join(failing_checks)}. Inspect the failing check logs, fix the cause, run checks, and push.",
+                f"GitHub CI failed on {pr_link}: {', '.join(failing_checks)}. Inspect the failing check logs, fix the cause, run checks, and push.",
             )
             store.move_stage(issue, "build", source="factory", note=f"self-heal CI ({', '.join(failing_checks)})")
             gh.set_stage_label(issue, STAGE_TO_LABEL["build"])
@@ -662,13 +684,17 @@ def attempt_merge(cfg: FactoryConfig, store: JobStore, gh: GitHubClient, issue: 
 
 def summarize_repo(cfg: FactoryConfig, store: JobStore, gh: GitHubClient | None = None) -> dict[str, Any]:
     """Build complete structured repository summary for CLI and Phase 4 MCP App UI."""
+    repo_url = repo_web_url(cfg.root)
     jobs = []
     for num in store.list_issue_numbers():
         st = store.load_job(num)
         cost = store.load_cost(num)
+        pr = st.get("pr")
         jobs.append(
             {
                 **st,
+                "issue_url": issue_url(repo_url, int(st["issue"])),
+                "pr_url": pr_url(repo_url, int(pr)) if pr else None,
                 "cost": cost,
                 "findings_count": len(store.list_findings(num)),
             }
@@ -685,6 +711,7 @@ def summarize_repo(cfg: FactoryConfig, store: JobStore, gh: GitHubClient | None 
             dag_data = None
     return {
         "repo": cfg.root.name,
+        "repo_url": repo_url,
         "root": str(cfg.root),
         "config": cfg.to_dict(),
         "jobs": jobs,

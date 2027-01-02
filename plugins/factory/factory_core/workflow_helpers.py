@@ -10,7 +10,7 @@ from typing import Any
 from . import FactoryError
 from .config import FactoryConfig
 from .engine import STAGE_TO_LABEL
-from .github import GitHubClient
+from .github import GitHubClient, format_issue_link, repo_web_url
 from .state import JobStore, atomic_write_text
 
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n(.*)$", re.DOTALL)
@@ -129,7 +129,13 @@ def commit_and_open_design_pr(
         if push.returncode != 0:
             raise FactoryError(f"git push failed in design worktree: {push.stderr.strip()}")
 
-        body = f"{res['summary']}\n\nADR: `{res.get('adr_path') or 'docs/adr/'}`\n\nRefs #{issue}\n"
+        repo_url = repo_web_url(cfg.root)
+        body = (
+            f"{res['summary']}\n\n"
+            f"Issue: {format_issue_link(repo_url, issue)}\n"
+            f"ADR: `{res.get('adr_path') or 'docs/adr/'}`\n\n"
+            f"Refs #{issue}\n"
+        )
         return gh.create_pr(head=design_branch, base=cfg.base, title=title, body=body, draft=False)
     except Exception:
         subprocess.run(["git", "-C", str(cfg.root), "worktree", "remove", "--force", str(design_wt)], capture_output=True)
@@ -158,9 +164,10 @@ def escalate_budget_exceeded(
             f"- **Output tokens:** `{int(tokens.get('output_tokens', 0)):,}`\n"
             f"- **Cache read tokens:** `{int(tokens.get('cache_read_tokens', 0)):,}`\n"
         )
+    repo_url = repo_web_url(store.cfg.root)
     atomic_write_text(
         store.job_dir(issue) / "escalation.md",
-        f"# Budget Exceeded\n\nJob #{issue} hit its workflow budget during stage `{state['stage']}` (round {state['round']}): {exc}\n{tok_lines}",
+        f"# Budget Exceeded\n\nJob {format_issue_link(repo_url, issue)} hit its workflow budget during stage `{state['stage']}` (round {state['round']}): {exc}\n{tok_lines}",
     )
     store.move_stage(issue, "needs-human", source="factory", note=f"budget exceeded in {state['stage']}")
     gh.set_stage_label(issue, STAGE_TO_LABEL["needs-human"])

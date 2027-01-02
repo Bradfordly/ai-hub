@@ -9,6 +9,7 @@ import re
 from typing import Any
 
 from . import RefusalError
+from .github import format_issue_link, format_pr_link
 
 SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
@@ -611,7 +612,13 @@ def render_approver_md(data: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_retro_pr_body(job_issue: int, job_pr: int, data: dict[str, Any]) -> str:
+def render_retro_pr_body(
+    job_issue: int,
+    job_pr: int,
+    data: dict[str, Any],
+    *,
+    repo_url: str | None = None,
+) -> str:
     cleaned = validate_retro(data)
     lines = [
         "> [!IMPORTANT]",
@@ -619,7 +626,7 @@ def render_retro_pr_body(job_issue: int, job_pr: int, data: dict[str, Any]) -> s
         "> This pull request proposes reusable conventions for `.factory/learnings.md` from a completed factory job. "
         "Review every cited piece of evidence below before merging or closing.",
         "",
-        f"Source job: issue #{job_issue} (PR #{job_pr})",
+        f"Source job: issue {format_issue_link(repo_url, job_issue)} ({format_pr_link(repo_url, job_pr)})",
         "",
         cleaned.get("summary", ""),
         "",
@@ -632,7 +639,8 @@ def render_retro_pr_body(job_issue: int, job_pr: int, data: dict[str, Any]) -> s
         rule = item["rule"].replace("|", "\\|")
         ev = item["evidence_summary"].replace("|", "\\|")
         lines.append(
-            f"| {idx} | {rule} | #{item['evidence_issue']} | #{item['evidence_pr']} | `{item['evidence_sha'][:10]}` | {ev} |"
+            f"| {idx} | {rule} | {format_issue_link(repo_url, item['evidence_issue'])} | "
+            f"{format_pr_link(repo_url, item['evidence_pr'])} | `{item['evidence_sha'][:10]}` | {ev} |"
         )
     lines.extend(["", f"Refs #{job_issue}"])
     return "\n".join(lines) + "\n"

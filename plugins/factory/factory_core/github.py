@@ -3,12 +3,67 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from . import FactoryError
 from .config import FactoryConfig, is_valid_login
+
+_GITHUB_REMOTE_RE = re.compile(
+    r"^(?:(?:https://|ssh://git@)github\.com/|git@github\.com:)"
+    r"(?P<owner>[^/\s:?#]+)/(?P<repo>[^/\s:?#]+?)(?:\.git)?/?$",
+    re.IGNORECASE,
+)
+
+
+def repo_web_url(root: Path) -> str | None:
+    """Resolve the canonical `https://github.com/<owner>/<repo>` URL from local `origin` remote."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    raw = proc.stdout.strip()
+    match = _GITHUB_REMOTE_RE.fullmatch(raw)
+    if not match:
+        return None
+    owner = match.group("owner")
+    repo = match.group("repo")
+    if owner in (".", "..") or repo in (".", "..", ".git"):
+        return None
+    return f"https://github.com/{owner}/{repo}"
+
+
+def issue_url(repo_url: str | None, num: int) -> str | None:
+    """Return canonical GitHub issue URL or `None` when `repo_url` is unset."""
+    base = repo_url.strip().rstrip("/") if repo_url else ""
+    return f"{base}/issues/{num}" if base else None
+
+
+def pr_url(repo_url: str | None, num: int) -> str | None:
+    """Return canonical GitHub PR URL or `None` when `repo_url` is unset."""
+    base = repo_url.strip().rstrip("/") if repo_url else ""
+    return f"{base}/pull/{num}" if base else None
+
+
+def format_issue_link(repo_url: str | None, num: int) -> str:
+    """Format `#N` as a Markdown link when `repo_url` is known, else plain `#N`."""
+    url = issue_url(repo_url, num)
+    return f"[#{num}]({url})" if url else f"#{num}"
+
+
+def format_pr_link(repo_url: str | None, num: int) -> str:
+    """Format `PR #N` as a Markdown link when `repo_url` is known, else plain `PR #N`."""
+    url = pr_url(repo_url, num)
+    return f"[PR #{num}]({url})" if url else f"PR #{num}"
 
 
 def quote_untrusted(text: str) -> str:
@@ -18,13 +73,13 @@ def quote_untrusted(text: str) -> str:
     return "\n".join(f"> {line}" if line else ">" for line in text.splitlines())
 
 
-def format_issue_md(issue: dict[str, Any], trusted_logins: set[str]) -> str:
+def format_issue_md(issue: dict[str, Any], trusted_logins: set[str], *, repo_url: str | None = None) -> str:
     """Render issue body and trusted comments strictly as quoted untrusted data."""
     num = issue["number"]
     title = issue.get("title", "")
     author = (issue.get("author") or {}).get("login", "unknown")
     lines = [
-        f"# Issue #{num}: {title}",
+        f"# Issue {format_issue_link(repo_url, int(num))}: {title}",
         "",
         f"Author: `{author}`",
         "",
