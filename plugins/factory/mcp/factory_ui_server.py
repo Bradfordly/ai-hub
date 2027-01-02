@@ -23,7 +23,7 @@ if str(PLUGIN_ROOT) not in sys.path:
 from factory_core import FactoryError, VERSION  # noqa: E402
 from factory_core.config import load_config  # noqa: E402
 from factory_core.engine import build_repo_dag, summarize_repo  # noqa: E402
-from factory_core.github import GitHubClient  # noqa: E402
+from factory_core.github import GitHubClient, issue_url, pr_url, repo_web_url  # noqa: E402
 from factory_core.reaper import reap_workspace  # noqa: E402
 from factory_core.state import JobStore, atomic_write_json, utc_now  # noqa: E402
 
@@ -104,6 +104,54 @@ def _synthesize_board_events(summary: dict[str, Any], store: JobStore) -> list[d
     return synthesized
 
 
+def _normalize_dag_urls(
+    dag_data: dict[str, Any] | None,
+    repo_url: str | None,
+    jobs: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Backfill `issue_url` and `pr_url` on cached DAG nodes (or clear them for local-only repos)."""
+    if not isinstance(dag_data, dict):
+        return dag_data
+    nodes = dag_data.get("nodes")
+    if not isinstance(nodes, list):
+        return dag_data
+    jobs_by_issue = {int(j["issue"]): j for j in jobs if "issue" in j}
+    normalized: list[dict[str, Any]] = []
+    for n in nodes:
+        if not isinstance(n, dict):
+            normalized.append(n)
+            continue
+        item = dict(n)
+        if not repo_url:
+            item["issue_url"] = None
+            item["pr_url"] = None
+        else:
+            raw_issue = item.get("issue")
+            issue_num = (
+                int(raw_issue)
+                if raw_issue is not None and not isinstance(raw_issue, bool) and str(raw_issue).isdigit() and int(raw_issue) > 0
+                else None
+            )
+            existing_issue_url = str(item.get("issue_url") or "").strip()
+            item["issue_url"] = existing_issue_url or (issue_url(repo_url, issue_num) if issue_num is not None else None)
+
+            existing_pr_url = str(item.get("pr_url") or "").strip()
+            matching_job = jobs_by_issue.get(issue_num) if issue_num is not None else None
+            raw_pr = item.get("pr")
+            pr_num = (
+                int(raw_pr)
+                if raw_pr is not None and not isinstance(raw_pr, bool) and str(raw_pr).isdigit() and int(raw_pr) > 0
+                else None
+            )
+            item["pr_url"] = (
+                existing_pr_url
+                or (matching_job.get("pr_url") if matching_job else None)
+                or (pr_url(repo_url, pr_num) if pr_num is not None else None)
+            )
+        normalized.append(item)
+    return {**dag_data, "nodes": normalized}
+
+
 def _build_members_roster(summary: dict[str, Any]) -> list[dict[str, Any]]:
     cfg_models = (summary.get("config") or {}).get("models") or {}
     jobs = summary.get("jobs") or []
@@ -120,6 +168,8 @@ def _build_members_roster(summary: dict[str, Any]) -> list[dict[str, Any]]:
                 "round": j.get("round", 0),
                 "status": aa.get("status", "working"),
                 "updated_at": aa.get("updated_at", ""),
+                "issue_url": j.get("issue_url"),
+                "pr_url": j.get("pr_url"),
             }
 
     last_event_by_agent: dict[str, dict[str, Any]] = {}
@@ -170,6 +220,7 @@ def build_repo_snapshot(repo_path: Path, *, refresh_dag: bool = False) -> dict[s
         dag_data = build_repo_dag(cfg, store, gh).to_dict()
         dag_data["refreshed_at"] = utc_now()
         atomic_write_json(cfg.jobs_dir / "dag-cache.json", dag_data)
+    dag_data = _normalize_dag_urls(dag_data, summary.get("repo_url"), summary["jobs"])
     events = _synthesize_board_events(summary, store)
     summary["events"] = events
     summary["dag"] = dag_data
@@ -182,6 +233,8 @@ def build_repo_snapshot(repo_path: Path, *, refresh_dag: bool = False) -> dict[s
             "pr": j.get("pr"),
             "round": j.get("round", 0),
             "risk": j.get("risk"),
+            "issue_url": j.get("issue_url"),
+            "pr_url": j.get("pr_url"),
             "has_escalation": (store.job_dir(int(j["issue"])) / "escalation.md").is_file(),
             "has_decision": (store.job_dir(int(j["issue"])) / "decision.md").is_file(),
         }
@@ -257,9 +310,14 @@ def get_job_detail(repo_path: str, issue: int) -> dict[str, Any]:
             }
         )
 
+    repo_url = repo_web_url(cfg.root)
+    pr = state.get("pr")
     return {
         "repo": cfg.root.name,
+        "repo_url": repo_url,
         "root": str(cfg.root),
+        "issue_url": issue_url(repo_url, int(state["issue"])),
+        "pr_url": pr_url(repo_url, int(pr)) if pr else None,
         "state": state,
         "cost": store.load_cost(issue),
         "findings": store.list_findings(issue),
