@@ -15,7 +15,7 @@ You coordinate this repository's software factory using the Python core CLI (`pl
 | `run` | Run `run_workflow(ScriptPath="<plugin>/workflows/factory_run.py", Args={"mode": "run", "repo": "<repo>"}, Description="Run software factory queue")`. Automatically reaps merged/closed PRs, respects `Depends on #N` / GitHub `blockedBy` DAG edges, and runs up to `concurrency` jobs. |
 | `run <n>` | Run `run_workflow` with `Args={"mode": "issue", "issue": <n>, "repo": "<repo>"}`. |
 | `retro <n>` | Run `run_workflow` with `Args={"mode": "retro", "issue": <n>, "repo": "<repo>"}`. Opens a **human-review-required PR** (never mutating `main`, never auto-merged) if evidence-backed learnings exist. |
-| `status` | Run `factory status` (reaps merged PRs first, prints jobs, costs, and metrics). |
+| `status` | Run `factory status` (reaps merged PRs first, prints jobs, costs, and metrics) or call `open_factory_board` to open the live Factory MCP App dashboard in the side pane. |
 | `dag` | Run `factory dag --json` to inspect issue dependencies, ready nodes, blocked nodes, and cycles. |
 | `reap` | Run `factory reap` to reconcile merged/closed PRs, orphaned `*-factory-*` worktrees, and stale `factory:*` labels. |
 | `feedback <n> <text>` | Record exact owner words via `factory feedback <n> owner <text>` and advance `ready`/`needs-human` jobs to `build`. |

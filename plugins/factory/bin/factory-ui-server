@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+PLUGIN_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+exec python3 "$PLUGIN_ROOT/mcp/factory_ui_server.py" "$@"

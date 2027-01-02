@@ -17,12 +17,12 @@ err() { echo "error: $*" >&2; fail=1; }
 field() { sed -n '/^---$/,/^---$/{s/^'"$2"': *//p;}' "$1" | head -n1; }
 preloads() { sed -n '/^---$/,/^---$/p' "$1" | sed -n '/^skills:/,/^[^ ]/s/^  *- *//p'; }
 
-# 1. Validate plugin.json and hooks.json
-python3 - "$PLUGIN/plugin.json" "$PLUGIN/hooks.json" <<'PY' || fail=1
+# 1. Validate plugin.json, hooks.json, mcp_config.json, and bundled MCP App UI
+python3 - "$PLUGIN/plugin.json" "$PLUGIN/hooks.json" "$PLUGIN/mcp_config.json" "$PLUGIN/mcp/ui/app.html" <<'PY' || fail=1
 import json, re, sys
 from pathlib import Path
 
-plugin_path, hooks_path = Path(sys.argv[1]), Path(sys.argv[2])
+plugin_path, hooks_path, mcp_path, ui_path = [Path(p) for p in sys.argv[1:5]]
 manifest = json.loads(plugin_path.read_text(encoding="utf-8"))
 if manifest.get("name") != "factory":
     sys.exit(f"error: plugin.json name must be 'factory', got {manifest.get('name')!r}")
@@ -32,6 +32,13 @@ if not re.match(r"^\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$", ver):
 hooks = json.loads(hooks_path.read_text(encoding="utf-8"))
 if not isinstance(hooks, dict) or not hooks:
     sys.exit("error: hooks.json must be a non-empty JSON object")
+mcp = json.loads(mcp_path.read_text(encoding="utf-8"))
+if not isinstance(mcp.get("mcpServers"), dict) or not mcp["mcpServers"]:
+    sys.exit("error: mcp_config.json must declare at least one mcpServer")
+if not ui_path.is_file() or ui_path.stat().st_size == 0:
+    sys.exit(f"error: missing or empty MCP App bundle at {ui_path}")
+if ui_path.stat().st_size >= 10 * 1024 * 1024:
+    sys.exit(f"error: MCP App bundle exceeds 10 MiB limit: {ui_path}")
 PY
 
 # 2. Skills and rules frontmatter checks
