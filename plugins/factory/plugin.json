@@ -1,0 +1,16 @@
+{
+  "name": "factory",
+  "displayName": "Software Factory",
+  "version": "2.0.0",
+  "description": "Antigravity-native software factory powered by Google Gemini 4 models. Turns GitHub issues labeled factory into reviewed pull requests with full review-cycle feedback, browser UI verification, and cross-job learning.",
+  "author": {
+    "name": "Bradfordly",
+    "url": "https://github.com/Bradfordly"
+  },
+  "repository": "https://github.com/Bradfordly/ai-hub",
+  "suggestedPrompts": [
+    "Run the factory queue for this repository",
+    "Check factory status and summarize open jobs",
+    "Set up the software factory in this repository"
+  ]
+}

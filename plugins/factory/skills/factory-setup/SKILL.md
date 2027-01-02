@@ -1,37 +1,30 @@
 ---
 name: factory-setup
-description: Installs the factory in this repo (settings, checks, labels) and opens the setup PR.
-disable-model-invocation: true
+description: Configures the Antigravity software factory (v2) in a repository (.factory/config, secret-scrubbed .factory/checks.sh, .gitignore, GitHub labels) and opens the setup PR.
 ---
 
-# Factory setup
+# Factory Setup (v2)
 
-Installs the factory in the repo this chat runs in. Run it once per repo, and again to change a setting; every step is safe to repeat. The spine is `${CLAUDE_SKILL_DIR}/../factory/scripts/factory`, written `factory` below. `factory help` lists the files a job uses.
+Configures a repository for the Antigravity Software Factory v2 (`plugins/factory/bin/factory`). Every step is safe to re-run.
 
 ## Steps
 
-1. **Check the tools.** Run `gh auth status`, `git --version` and `bash --version`, and `gh repo view --json nameWithOwner,defaultBranchRef,squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed`. *Done when* gh is signed in, git is 2.31 or later, bash is 3.2 or later, and the repo is on GitHub. Otherwise, tell the user what is missing and stop.
+1. **Verify prerequisites:** Confirm `gh auth status`, `git --version` (>= 2.31), `python3 --version` (>= 3.10), and `gh repo view --json nameWithOwner,defaultBranchRef,squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed`.
+2. **Choose `.factory/config` settings** with the user:
 
-2. **Choose the settings.** Ask the user, in one AskUserQuestion, about each setting whose answer isn't clear from the repo, with the recommendation first:
+   | Key | Default / Recommended | Notes |
+   |---|---|---|
+   | `base` | Repo default branch (`main`) | Target base branch |
+   | `auto_merge` | `off` (graduate to `low` or `medium` after 3 clean jobs) | `medium` enables dark-factory auto-merge on routine low/medium PRs without security surfaces or triggers |
+   | `ci` | `required` (or `none` if no CI) | Required CI checks + self-healing |
+   | `merge_method` | `squash` | `squash`, `merge`, or `rebase` |
+   | `concurrency` | `1` (or `2`) | Max parallel jobs (DAG-gated) |
+   | `max_rounds` | `3` | Max build/review rounds before `needs-human` |
+   | `ui_lens` | `off` | `off`, `auto`, or `always` |
+   | `retro_pr` | `on` | Opens human-review-required retro PRs to `.factory/learnings.md` |
+   | `budget_tokens` | `2000000` | Includes `cache_read_tokens` |
 
-   | Key | Recommend |
-   |---|---|
-   | `base` | The repo's default branch. |
-   | `auto_merge` | `off`. Turn on `low` or `medium` only after three jobs ran clean: no stuck stages, and no reviews the user disagreed with. `low` merges low-risk jobs with no `ui` or `security` surface; `medium` adds medium-risk jobs and `ui` surfaces. High risk, `security` surfaces and approver triggers always wait for the user. |
-   | `ci` | `required` when the repo has CI (`.github/workflows/`, or checks on recent PRs), otherwise `none`. |
-   | `merge_method` | `squash`, or the method the repo allows. |
-   | `intake_model` | Leave it out to triage on Opus. `fable` triages on Fable. |
-
-   Write `.factory/config` in the main checkout: those keys, plus `concurrency=1` and `max_rounds=3`, one `key=value` per line. The spine's `load` function lists every key with its default and its allowed values. *Done when* `factory summary` runs without a config error.
-
-3. **Write `.factory/checks.sh`.** Write the exact commands that prove a branch is good: install, lint, typecheck, test and build, taken from the repo's `AGENTS.md`, CI workflows and build files. Start it with `set -euo pipefail`, keep it non-interactive, and leave out anything that deploys or publishes. The gate runs it from the job's worktree, while the script itself stays in the main checkout, so use paths relative to the working directory, never to the script's own folder. *Done when* `bash .factory/checks.sh` exits 0 in the main checkout on `base`, and you have told the user how long it took.
-
-4. **Ignore job state.** Add `.factory/jobs/` to `.gitignore`. *Done when* `git check-ignore .factory/jobs/x` prints the path.
-
-5. **Create the labels.** Run `gh label create <name> --color <hex> --description <text> --force` for `factory` (the queue) and for `factory:in-progress`, `factory:needs-info`, `factory:needs-design`, `factory:needs-human` and `factory:ready`. *Done when* `gh label list --search factory` shows all six.
-
-6. **Open the setup PR.** Branch from `origin/<base>`, commit `.factory/config`, `.factory/checks.sh` and `.gitignore`, push, and open a PR. Pass the message and body as files. Then switch the main checkout back to the branch it was on. The factory reads these files from the main checkout, and the gate stops any job's branch from changing them, so they belong on `base`. *Done when* the PR is open.
-
-## Report
-
-Give the settings you wrote, how long the checks took, and the setup PR link. End with the next steps: merge the PR and pull `base` in the main checkout, label an issue `factory`, and run `/factory run`.
+3. **Create executable `.factory/checks.sh` (`chmod +x`):** Start with `set -euo pipefail`, keep it macOS bash 3.2 compatible (avoid bash 4+ `mapfile`), run install/lint/typecheck/test/build using paths relative to the working directory, and never deploy/publish. Note: `factory_core.gate` automatically scrubs `AWS_*`, `GH_TOKEN`, `GITHUB_TOKEN`, and API keys before executing `checks.sh`.
+4. **Ignore local job state:** Add `.factory/jobs/` to `.gitignore`.
+5. **Create GitHub labels:** `factory`, `factory:in-progress`, `factory:needs-info`, `factory:needs-design`, `factory:needs-human`, `factory:ready`.
+6. **Open setup PR** from a feature branch (never commit directly to `main`), run `factory status --offline`, and report the PR link and check runtime.
