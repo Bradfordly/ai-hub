@@ -137,14 +137,30 @@ def commit_and_open_design_pr(
         raise
 
 
-def escalate_budget_exceeded(store: JobStore, gh: GitHubClient, issue: int, exc: Exception) -> None:
-    """Escalate BudgetExceeded across ANY non-terminal stage so jobs never re-trigger endlessly."""
+def escalate_budget_exceeded(
+    store: JobStore,
+    gh: GitHubClient,
+    issue: int,
+    exc: Exception,
+    *,
+    tokens: dict[str, Any] | None = None,
+) -> None:
+    """Escalate BudgetExceeded across ANY non-terminal stage and record spent tokens."""
     state = store.load_job(issue)
     if state["stage"] in ("done", "rejected", "needs-human"):
         return
+    tok_lines = ""
+    if tokens:
+        store.record_cost(issue, state["stage"], tokens, agents_delta=0)
+        tok_lines = (
+            f"\n- **Total tokens:** `{int(tokens.get('total_tokens', 0)):,}`\n"
+            f"- **Input tokens:** `{int(tokens.get('input_tokens', 0)):,}`\n"
+            f"- **Output tokens:** `{int(tokens.get('output_tokens', 0)):,}`\n"
+            f"- **Cache read tokens:** `{int(tokens.get('cache_read_tokens', 0)):,}`\n"
+        )
     atomic_write_text(
         store.job_dir(issue) / "escalation.md",
-        f"# Budget Exceeded\n\nJob #{issue} hit its workflow budget during stage `{state['stage']}` (round {state['round']}): {exc}\n",
+        f"# Budget Exceeded\n\nJob #{issue} hit its workflow budget during stage `{state['stage']}` (round {state['round']}): {exc}\n{tok_lines}",
     )
     store.move_stage(issue, "needs-human", source="factory", note=f"budget exceeded in {state['stage']}")
     gh.set_stage_label(issue, STAGE_TO_LABEL["needs-human"])

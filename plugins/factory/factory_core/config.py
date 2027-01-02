@@ -103,7 +103,7 @@ class FactoryConfig:
     approver_model: str = "pro"
     retro_model: str = "flash"
     ui_model: str = "flash"
-    budget_tokens: int = 2_000_000
+    budget_tokens: int = 20_000_000
     budget_agents: int = 25
     budget_seconds: int = 1800
 

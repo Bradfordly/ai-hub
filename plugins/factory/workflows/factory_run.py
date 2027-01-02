@@ -374,8 +374,9 @@ async def run_job(cfg: FactoryConfig, store: JobStore, gh: GitHubClient, issue: 
             max_seconds=cfg.budget_seconds,
         )
     except BudgetExceeded as exc:
-        escalate_budget_exceeded(store, gh, issue, exc)
-        return {"issue": issue, "stage": "needs-human", "error": f"BudgetExceeded: {exc}"}
+        spent = tokens_used()
+        escalate_budget_exceeded(store, gh, issue, exc, tokens=spent)
+        return {"issue": issue, "stage": "needs-human", "error": f"BudgetExceeded: {exc}", "tokens": spent}
     finally:
         if builder_handle is not None:
             del builder_handle

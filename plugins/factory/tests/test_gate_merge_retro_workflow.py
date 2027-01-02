@@ -308,9 +308,17 @@ class GateAndMergeTests(unittest.TestCase):
             store.create_job(12, "Big design", "brad", "> body")
             gh = MockGH()
 
-            # BudgetExceeded in intake (not just build/review) escalates cleanly to needs-human!
-            escalate_budget_exceeded(store, gh, 12, RuntimeError("token cap hit"))
+            # BudgetExceeded in intake (not just build/review) escalates cleanly and logs token breakdown!
+            escalate_budget_exceeded(
+                store,
+                gh,
+                12,
+                RuntimeError("token cap hit"),
+                tokens={"input_tokens": 10_000, "output_tokens": 2_000, "cache_read_tokens": 410_000, "total_tokens": 422_000},
+            )
             self.assertEqual(store.load_job(12)["stage"], "needs-human")
+            self.assertEqual(store.load_cost(12)["total_tokens"], 422_000)
+            self.assertIn("422,000", (store.job_dir(12) / "escalation.md").read_text(encoding="utf-8"))
 
             # Design commit works cleanly even when GLOSSARY.md does NOT exist!
             dwt = repo.parent / "app-factory-12-design"

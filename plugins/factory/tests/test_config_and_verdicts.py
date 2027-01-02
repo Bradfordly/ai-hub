@@ -37,7 +37,7 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(cfg.auto_merge, "medium")
             self.assertEqual(cfg.concurrency, 2)
             self.assertEqual(cfg.ui_lens, "off")
-            self.assertEqual(cfg.budget_tokens, 2_000_000)
+            self.assertEqual(cfg.budget_tokens, 20_000_000)
             self.assertTrue(cfg.retro_pr)
 
     def test_rejects_invalid_auto_merge(self) -> None:
