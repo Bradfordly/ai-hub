@@ -8,7 +8,7 @@ from typing import Any
 
 from . import FactoryError, RefusalError
 from .config import FactoryConfig
-from .github import GitHubClient
+from .github import GitHubClient, format_issue_link, format_pr_link, repo_web_url
 from .state import JobStore
 from .verdicts import render_retro_pr_body, validate_retro
 
@@ -17,10 +17,11 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True)
 
 
-def _format_learning_entry(item: dict[str, Any]) -> str:
+def _format_learning_entry(item: dict[str, Any], *, repo_url: str | None = None) -> str:
     return (
         f"- {item['rule']} "
-        f"*(evidence: issue #{item['evidence_issue']}, PR #{item['evidence_pr']}, "
+        f"*(evidence: issue {format_issue_link(repo_url, item['evidence_issue'])}, "
+        f"{format_pr_link(repo_url, item['evidence_pr'])}, "
         f"`{item['evidence_sha'][:10]}` — {item['evidence_summary']})*\n"
     )
 
@@ -43,6 +44,7 @@ def open_retro_pr(
 
     state = store.load_job(issue)
     job_pr = int(state.get("pr") or learnings[0]["evidence_pr"])
+    repo_url = repo_web_url(cfg.root)
 
     branch = f"factory/retro-{issue}"
     wt = cfg.root.parent / f"{cfg.root.name}-factory-retro-{issue}"
@@ -68,7 +70,7 @@ def open_retro_pr(
         else:
             existing = "# Factory Learnings\n\nCurated, human-reviewed conventions distilled from past factory jobs.\n\n"
 
-        addition = "".join(_format_learning_entry(item) for item in learnings)
+        addition = "".join(_format_learning_entry(item, repo_url=repo_url) for item in learnings)
         learnings_path.write_text(existing + addition, encoding="utf-8")
 
         stage = _git(wt, "add", ".factory/learnings.md")
@@ -84,7 +86,7 @@ def open_retro_pr(
         if push.returncode != 0:
             raise FactoryError(f"git push failed in retro worktree: {push.stderr.strip()}")
 
-        body = render_retro_pr_body(issue, job_pr, cleaned)
+        body = render_retro_pr_body(issue, job_pr, cleaned, repo_url=repo_url)
         pr_url = gh.create_pr(
             head=branch,
             base=cfg.base,

@@ -26,7 +26,7 @@ from .engine import (
     write_round_feedback,
 )
 from .gate import run_gate
-from .github import GitHubClient
+from .github import GitHubClient, issue_url, pr_url, repo_web_url
 from .reaper import reap_workspace
 from .retro import open_retro_pr
 from .state import ACTIVE_STAGES, TERMINAL_STAGES, JobStore, atomic_write_text, factory_lock
@@ -169,31 +169,63 @@ def main(argv: list[str] | None = None) -> int:
             if args.as_json:
                 _print(data, as_json=True)
             else:
-                print(f"Repository: {data['repo']} (base={cfg.base}, auto_merge={cfg.auto_merge}, concurrency={cfg.concurrency})")
+                repo_suffix = f" — {data['repo_url']}" if data.get("repo_url") else ""
+                print(f"Repository: {data['repo']}{repo_suffix} (base={cfg.base}, auto_merge={cfg.auto_merge}, concurrency={cfg.concurrency})")
                 if not data["jobs"]:
                     print("No factory jobs recorded.")
                 for j in data["jobs"]:
-                    pr = f"PR #{j['pr']}" if j.get("pr") else "no PR"
+                    issue_ref = f"#{j['issue']} ({j['issue_url']})" if j.get("issue_url") else f"#{j['issue']}"
+                    if j.get("pr"):
+                        pr = f"PR #{j['pr']} ({j['pr_url']})" if j.get("pr_url") else f"PR #{j['pr']}"
+                    else:
+                        pr = "no PR"
                     toks = j["cost"].get("total_tokens", 0)
-                    print(f"  #{j['issue']} [{j['stage']}] r{j['round']} {pr} ({toks:,} tok) — {j['title']}")
+                    print(f"  {issue_ref} [{j['stage']}] r{j['round']} {pr} ({toks:,} tok) — {j['title']}")
             return 0
 
         if args.cmd == "has-work":
+            repo_url = repo_web_url(cfg.root)
             with factory_lock(cfg.jobs_dir):
                 reap_workspace(cfg, store, gh)
-                active = [
-                    num for num in store.list_issue_numbers()
-                    if store.load_job(num)["stage"] in ACTIVE_STAGES
+                active_jobs = [
+                    st
+                    for num in store.list_issue_numbers()
+                    if (st := store.load_job(num))["stage"] in ACTIVE_STAGES
                 ]
                 q = compute_queue(cfg, store, gh)
-            work = {"active": active, "ready_queue": q["ready"], "blocked": q["blocked"]}
+            active = [int(st["issue"]) for st in active_jobs]
+            work = {
+                "active": active,
+                "ready_queue": q["ready"],
+                "blocked": q["blocked"],
+                "repo_url": repo_url,
+                "active_urls": {str(num): issue_url(repo_url, num) for num in active},
+                "ready_urls": {str(num): issue_url(repo_url, num) for num in q["ready"]},
+                "pr_urls": {
+                    str(st["issue"]): pr_url(repo_url, int(st["pr"]))
+                    for st in active_jobs
+                    if st.get("pr")
+                },
+            }
             if args.as_json:
                 _print(work, as_json=True)
             else:
-                for num in active:
-                    print(f"job #{num} ({store.load_job(num)['stage']})")
+                for st in active_jobs:
+                    num = int(st["issue"])
+                    i_url = issue_url(repo_url, num)
+                    p_url = pr_url(repo_url, int(st["pr"])) if st.get("pr") else None
+                    parts = [f"job #{num} ({st['stage']})"]
+                    if i_url:
+                        parts.append(i_url)
+                    if p_url:
+                        parts.append(p_url)
+                    print(" ".join(parts))
                 for num in q["ready"]:
-                    print(f"queue #{num}")
+                    i_url = issue_url(repo_url, num)
+                    if i_url:
+                        print(f"queue #{num} {i_url}")
+                    else:
+                        print(f"queue #{num}")
             return 0 if (active or q["ready"]) else 1
 
         if args.cmd == "queue":
