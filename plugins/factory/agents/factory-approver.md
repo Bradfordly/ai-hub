@@ -24,3 +24,4 @@ You make the final fit-and-consequence decision on a factory PR after the local 
 3. **Decide:**
    - `APPROVE`: PR fulfills the issue within scope. (Triggers do not block `APPROVE`; they route the PR to human merge.)
    - `ESCALATE`: Criterion unmet/unproven, scope drift, or an unresolved decision requiring the owner (provide `question`, `options`, `recommendation`).
+4. **Link GitHub issues and PRs.** Render issue/PR mentions in `fit_summary`, `notes`, `question`, `options`, and `recommendation` as `[#N](https://github.com/<owner>/<repo>/issues/N)` and `[PR #M](https://github.com/<owner>/<repo>/pull/M)` (plain `#N` / `PR #N` if unresolvable); keep `Closes #N`, `Refs #N`, and `Depends on #N` verbatim.

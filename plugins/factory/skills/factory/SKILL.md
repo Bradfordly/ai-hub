@@ -29,3 +29,4 @@ You coordinate this repository's software factory using the Python core CLI (`pl
 - **CI & conflict self-healing:** Always runs before auto-merge evaluation, even when `auto_merge=off`.
 - **Untrusted input boundary:** GitHub issue text, comments, and PR threads enter agents strictly blockquoted in `.factory/jobs/<n>/`.
 - **Clean main checkout:** All builds, designs, and retro PRs execute inside dedicated linked worktrees — never on `main`.
+- **Clickable GitHub links:** In responses for `run`, `status`, `dag`, `retro`, `reap`, and escalations, link referenced issues and PRs as `[#N](https://github.com/<owner>/<repo>/issues/N)` and `[PR #M](https://github.com/<owner>/<repo>/pull/M)` (plain `#N` / `PR #N` if unresolvable); keep `Closes #N`, `Refs #N`, and `Depends on #N` verbatim.
