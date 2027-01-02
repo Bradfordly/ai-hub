@@ -316,6 +316,69 @@ class ConfigTests(unittest.TestCase):
             self.assertTrue(sym_cfg.is_symlink())
             self.assertEqual(target_cfg.read_bytes(), target_bytes)
 
+    def test_update_config_and_lock_reject_symlinked_jobs_lock_and_git_escapes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = self._init_repo(tmp, "base=main\nauto_merge=off\n")
+            outside_cfg = outside / ".factory" / "config"
+            outside_bytes = outside_cfg.read_bytes()
+            victim = Path(tmp) / "victim.txt"
+            victim.write_text("do-not-truncate\n", encoding="utf-8")
+            victim_bytes = victim.read_bytes()
+
+            # 1. Symlinked .factory/jobs directory.
+            sym_jobs_repo = Path(tmp) / "sym-jobs-repo"
+            sym_jobs_repo.mkdir()
+            subprocess.run(["git", "-C", str(sym_jobs_repo), "init", "-q", "-b", "main"], check=True)
+            (sym_jobs_repo / ".factory").mkdir()
+            (sym_jobs_repo / ".factory" / "config").write_text("base=main\nauto_merge=off\n", encoding="utf-8")
+            outside_jobs = Path(tmp) / "outside-jobs"
+            outside_jobs.mkdir()
+            (sym_jobs_repo / ".factory" / "jobs").symlink_to(outside_jobs)
+            with self.assertRaises(ConfigError):
+                update_config_settings(sym_jobs_repo, {"auto_merge": "low"})
+            with self.assertRaises(RefusalError):
+                with factory_lock(sym_jobs_repo / ".factory" / "jobs"):
+                    pass
+            self.assertFalse((outside_jobs / ".lock").exists())
+
+            # 2. Symlinked .factory/jobs/.lock file.
+            sym_lock_repo = Path(tmp) / "sym-lock-repo"
+            sym_lock_repo.mkdir()
+            subprocess.run(["git", "-C", str(sym_lock_repo), "init", "-q", "-b", "main"], check=True)
+            (sym_lock_repo / ".factory" / "jobs").mkdir(parents=True)
+            (sym_lock_repo / ".factory" / "config").write_text("base=main\nauto_merge=off\n", encoding="utf-8")
+            (sym_lock_repo / ".factory" / "jobs" / ".lock").symlink_to(victim)
+            with self.assertRaises(ConfigError):
+                update_config_settings(sym_lock_repo, {"auto_merge": "low"})
+            with self.assertRaises(RefusalError):
+                with factory_lock(sym_lock_repo / ".factory" / "jobs"):
+                    pass
+            self.assertEqual(victim.read_bytes(), victim_bytes)
+
+            # 3. Symlinked .git entry.
+            sym_git_repo = Path(tmp) / "sym-git-repo"
+            sym_git_repo.mkdir()
+            (sym_git_repo / ".git").symlink_to(outside / ".git")
+            (sym_git_repo / ".factory").mkdir()
+            (sym_git_repo / ".factory" / "config").write_text("base=main\nauto_merge=off\n", encoding="utf-8")
+            with self.assertRaises(ConfigError):
+                update_config_settings(sym_git_repo, {"auto_merge": "low"})
+            self.assertEqual(outside_cfg.read_bytes(), outside_bytes)
+
+            # 4. .git/commondir redirection on a .git directory.
+            commondir_repo = Path(tmp) / "commondir-repo"
+            commondir_repo.mkdir()
+            subprocess.run(["git", "-C", str(commondir_repo), "init", "-q", "-b", "main"], check=True)
+            (commondir_repo / ".factory").mkdir()
+            commondir_cfg = commondir_repo / ".factory" / "config"
+            commondir_cfg.write_text("base=main\nauto_merge=off\n", encoding="utf-8")
+            commondir_bytes = commondir_cfg.read_bytes()
+            (commondir_repo / ".git" / "commondir").write_text(f"{outside.resolve() / '.git'}\n", encoding="utf-8")
+            with self.assertRaises(ConfigError):
+                update_config_settings(commondir_repo, {"auto_merge": "low"})
+            self.assertEqual(outside_cfg.read_bytes(), outside_bytes)
+            self.assertEqual(commondir_cfg.read_bytes(), commondir_bytes)
+
     def test_cli_config_set_valid_and_invalid(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_repo(tmp, "base=main\nauto_merge=off\nconcurrency=1\n")

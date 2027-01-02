@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
+import os
 import re
 import subprocess
 from collections.abc import Mapping
@@ -308,19 +310,52 @@ def _rewrite_config_text(text: str, updates: dict[str, str]) -> str:
 
 
 def _validate_config_path(root: Path) -> Path:
-    """Ensure .factory and .factory/config are real (non-symlink) paths inside root."""
+    """Ensure .factory, .factory/config, and .factory/jobs(/.lock) are non-symlink paths inside root."""
     resolved_root = root.resolve()
     factory_dir = root / ".factory"
     cfg_path = factory_dir / "config"
+    jobs_dir = factory_dir / "jobs"
+    lock_path = jobs_dir / ".lock"
     if factory_dir.is_symlink():
         raise ConfigError(f"{root} has a symlinked .factory directory; refusing to update config")
     if cfg_path.is_symlink():
         raise ConfigError(f"{root} has a symlinked .factory/config; refusing to update config")
+    if jobs_dir.is_symlink():
+        raise ConfigError(f"{root} has a symlinked .factory/jobs directory; refusing to update config")
+    if lock_path.is_symlink():
+        raise ConfigError(f"{root} has a symlinked .factory/jobs/.lock file; refusing to update config")
     if not cfg_path.is_file():
         raise ConfigError(f"{root} has no .factory/config; run /factory-setup first")
     if cfg_path.resolve() != resolved_root / ".factory" / "config":
         raise ConfigError(f"{cfg_path} does not resolve inside {factory_dir}; refusing to update config")
     return cfg_path
+
+
+def _read_config_nofollow(root: Path) -> str:
+    """Read root/.factory/config via dir_fd + O_NOFOLLOW so symlinks are never followed."""
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        factory_fd = os.open(root / ".factory", dir_flags)
+    except OSError as exc:
+        raise ConfigError(f"cannot safely open {root / '.factory'}: {exc}") from exc
+    try:
+        try:
+            cfg_fd = os.open("config", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=factory_fd)
+        except FileNotFoundError as exc:
+            raise ConfigError(f"{root} has no .factory/config; run /factory-setup first") from exc
+        except OSError as exc:
+            raise ConfigError(f"cannot safely open {root / '.factory' / 'config'}: {exc}") from exc
+    finally:
+        with contextlib.suppress(OSError):
+            os.close(factory_fd)
+    try:
+        fh = os.fdopen(cfg_fd, "r", encoding="utf-8")
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.close(cfg_fd)
+        raise
+    with fh:
+        return fh.read()
 
 
 def update_config_settings(
@@ -357,17 +392,27 @@ def update_config_settings(
             raise ConfigError(f"concurrency in .factory/config must be 1 or 2 (got {conc})")
         normalized["concurrency"] = str(conc)
 
-    root = find_main_checkout(checkout)
-    _validate_config_path(root)
+    start = Path(checkout).resolve() if checkout else Path.cwd().resolve()
+    if not start.exists():
+        raise ConfigError(f"no such directory: {start}")
+    git_entry = start / ".git"
+    if git_entry.is_symlink():
+        raise ConfigError(f"{start} has a symlinked .git entry; refusing to update config")
+    root = find_main_checkout(start)
+    if (root / ".git").is_symlink():
+        raise ConfigError(f"{root} has a symlinked .git entry; refusing to update config")
+    if git_entry.is_dir() and root != start:
+        raise ConfigError(f"{start} has a .git directory redirecting outside checkout to {root}")
 
-    cfg = load_config(root)
+    _validate_config_path(root)
+    jobs_dir = root / ".factory" / "jobs"
 
     # Lazy import avoids circular import: state.py imports FactoryConfig from .config.
     from .state import atomic_write_text, factory_lock
 
-    with factory_lock(cfg.jobs_dir):
+    with factory_lock(jobs_dir):
         cfg_path = _validate_config_path(root)
-        current_text = cfg_path.read_text(encoding="utf-8")
+        current_text = _read_config_nofollow(root)
         _parse_config_text(root, current_text)
         updated_text = _rewrite_config_text(current_text, normalized)
         updated_cfg = _parse_config_text(root, updated_text)

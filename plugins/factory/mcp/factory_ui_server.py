@@ -68,6 +68,8 @@ def discover_factory_repos(search_roots: list[Path] | None = None) -> list[Path]
                 (root / ".git").is_symlink()
                 or (root / ".factory").is_symlink()
                 or (root / ".factory" / "config").is_symlink()
+                or (root / ".factory" / "jobs").is_symlink()
+                or (root / ".factory" / "jobs" / ".lock").is_symlink()
                 or (root / ".factory" / "config").resolve() != resolved_root / ".factory" / "config"
             ):
                 found[resolved_root] = resolved_root
@@ -77,7 +79,12 @@ def discover_factory_repos(search_roots: list[Path] | None = None) -> list[Path]
             for cfg_file in root.glob(depth_glob):
                 factory_dir = cfg_file.parent
                 repo_dir = factory_dir.parent
-                if factory_dir.is_symlink() or cfg_file.is_symlink():
+                if (
+                    factory_dir.is_symlink()
+                    or cfg_file.is_symlink()
+                    or (factory_dir / "jobs").is_symlink()
+                    or (factory_dir / "jobs" / ".lock").is_symlink()
+                ):
                     continue
                 rel = repo_dir.relative_to(root)
                 if any((root / Path(*rel.parts[: i + 1])).is_symlink() for i in range(len(rel.parts))):

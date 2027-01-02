@@ -84,10 +84,49 @@ def atomic_write_json(path: Path, data: Any) -> None:
 @contextlib.contextmanager
 def factory_lock(jobs_dir: Path, *, blocking: bool = False) -> Iterator[None]:
     """Acquire an exclusive flock over `.factory/jobs/.lock` to prevent overlapping runs."""
-    jobs_dir.mkdir(parents=True, exist_ok=True)
-    lock_path = jobs_dir / ".lock"
-    fh = open(lock_path, "a+", encoding="utf-8")
+    parent = jobs_dir.parent
+    if parent.is_symlink():
+        raise RefusalError(f"refusing to lock through symlinked directory: {parent}")
+    if jobs_dir.is_symlink():
+        raise RefusalError(f"refusing to lock symlinked jobs directory: {jobs_dir}")
+    parent.mkdir(parents=True, exist_ok=True)
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        parent_fd = os.open(parent, dir_flags)
+    except OSError as exc:
+        raise RefusalError(f"refusing to open jobs parent directory {parent}: {exc}") from exc
+    try:
+        try:
+            os.mkdir(jobs_dir.name, dir_fd=parent_fd)
+        except FileExistsError:
+            pass
+        try:
+            dir_fd = os.open(jobs_dir.name, dir_flags, dir_fd=parent_fd)
+        except OSError as exc:
+            raise RefusalError(f"refusing to open jobs directory {jobs_dir}: {exc}") from exc
+    finally:
+        with contextlib.suppress(OSError):
+            os.close(parent_fd)
+
+    lock_flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW
+    try:
+        try:
+            lock_fd = os.open(".lock", lock_flags, 0o600, dir_fd=dir_fd)
+        except OSError as exc:
+            raise RefusalError(f"refusing to open lock file in {jobs_dir}: {exc}") from exc
+    finally:
+        with contextlib.suppress(OSError):
+            os.close(dir_fd)
+
+    try:
+        fh = os.fdopen(lock_fd, "r+", encoding="utf-8")
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.close(lock_fd)
+        raise
+
     flags = fcntl.LOCK_EX if blocking else (fcntl.LOCK_EX | fcntl.LOCK_NB)
+    lock_path = jobs_dir / ".lock"
     try:
         try:
             fcntl.flock(fh.fileno(), flags)

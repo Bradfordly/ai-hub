@@ -64,6 +64,17 @@ class FactoryMcpServerTests(unittest.TestCase):
             (sym_git / ".factory").mkdir()
             (sym_git / ".factory" / "config").write_text("base=main\n", encoding="utf-8")
 
+            sym_jobs = _init_repo(str(root), "sym-jobs")
+            outside_jobs = Path(tmp) / "outside-jobs"
+            outside_jobs.mkdir()
+            (sym_jobs / ".factory" / "jobs").symlink_to(outside_jobs)
+
+            sym_lock = _init_repo(str(root), "sym-lock")
+            (sym_lock / ".factory" / "jobs").mkdir()
+            victim = Path(tmp) / "victim.txt"
+            victim.write_text("keep\n", encoding="utf-8")
+            (sym_lock / ".factory" / "jobs" / ".lock").symlink_to(victim)
+
             found = discover_factory_repos([root])
             self.assertEqual(found, [repo.resolve()])
 
@@ -74,6 +85,9 @@ class FactoryMcpServerTests(unittest.TestCase):
             outside = _init_repo(outer, "outside")
             outside_cfg = outside / ".factory" / "config"
             outside_bytes = outside_cfg.read_bytes()
+            victim = Path(outer) / "victim.txt"
+            victim.write_text("do-not-truncate\n", encoding="utf-8")
+            victim_bytes = victim.read_bytes()
 
             sym_factory = root / "sym-factory"
             sym_factory.mkdir()
@@ -92,13 +106,22 @@ class FactoryMcpServerTests(unittest.TestCase):
             (sym_git / ".factory").mkdir()
             (sym_git / ".factory" / "config").write_text("base=main\nauto_merge=off\n", encoding="utf-8")
 
+            sym_jobs = _init_repo(str(root), "sym-jobs")
+            outside_jobs = Path(outer) / "outside-jobs"
+            outside_jobs.mkdir()
+            (sym_jobs / ".factory" / "jobs").symlink_to(outside_jobs)
+
+            sym_lock = _init_repo(str(root), "sym-lock")
+            (sym_lock / ".factory" / "jobs").mkdir()
+            (sym_lock / ".factory" / "jobs" / ".lock").symlink_to(victim)
+
             commondir_repo = _init_repo(str(root), "commondir-escape")
             commondir_cfg = commondir_repo / ".factory" / "config"
             commondir_bytes = commondir_cfg.read_bytes()
             (commondir_repo / ".git" / "commondir").write_text(f"{outside.resolve() / '.git'}\n", encoding="utf-8")
 
             srv = FactoryMcpServer(search_roots=[root])
-            for idx, target in enumerate((sym_factory, sym_cfg, sym_git, commondir_repo), start=1):
+            for idx, target in enumerate((sym_factory, sym_cfg, sym_git, sym_jobs, sym_lock, commondir_repo), start=1):
                 with self.subTest(target=target.name):
                     resp = srv.handle_request(
                         {
@@ -116,6 +139,8 @@ class FactoryMcpServerTests(unittest.TestCase):
                     self.assertNotIn("unknown tool", resp["error"]["message"])
                     self.assertEqual(outside_cfg.read_bytes(), outside_bytes)
                     self.assertEqual(commondir_cfg.read_bytes(), commondir_bytes)
+                    self.assertEqual(victim.read_bytes(), victim_bytes)
+                    self.assertFalse((outside_jobs / ".lock").exists())
 
     def test_protocol_resources_tools_and_untruncated_detail(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
