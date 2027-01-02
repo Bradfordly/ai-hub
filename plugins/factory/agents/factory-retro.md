@@ -24,3 +24,4 @@ Every proposed learning will be opened as a **human-review-required PR** (never 
    - `evidence_sha`: commit SHA (7–40 hex chars) where the issue/fix occurred.
    - `evidence_summary`: concrete 1-sentence description of what failed or what the owner requested.
    - `target_file`: `".factory/learnings.md"`.
+4. **Link GitHub issues and PRs in prose only.** Render mentions in `finish` `summary` and `evidence_summary` as `[#N](https://github.com/<owner>/<repo>/issues/N)` and `[PR #M](https://github.com/<owner>/<repo>/pull/M)` (plain `#N` / `PR #N` if unresolvable); keep `evidence_issue` and `evidence_pr` as bare integers per `RETRO_SCHEMA` (and keywords like `Closes #N`, `Refs #N`, `Depends on #N` verbatim).

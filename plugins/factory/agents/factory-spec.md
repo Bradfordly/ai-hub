@@ -26,3 +26,4 @@ You turn an accepted factory job into an unambiguous specification with checkabl
    - If the change invalidates `README.md` or `docs/`, include a criterion updating them.
 3. **List assumptions explicitly.** Set `product_decision: true` on any assumption that alters user-visible behavior not pinned down by the issue, so `factory-approver` can catch hidden product decisions.
 4. **Add concise `builder_notes`** citing exact files, existing helpers, and conventions from `AGENTS.md` / `.factory/learnings.md`.
+5. **Link GitHub issues and PRs.** Render issue/PR mentions in `summary`, `criteria`, `out_of_scope`, `assumptions`, and `builder_notes` as `[#N](https://github.com/<owner>/<repo>/issues/N)` and `[PR #M](https://github.com/<owner>/<repo>/pull/M)` (plain `#N` / `PR #N` if unresolvable); keep `Closes #N`, `Refs #N`, and `Depends on #N` verbatim.
