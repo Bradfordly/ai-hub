@@ -37,11 +37,85 @@ def _init_repo(tmp: str, name: str = "sample") -> Path:
 class FactoryMcpServerTests(unittest.TestCase):
     def test_discovery_skips_linked_worktrees(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            repo = _init_repo(tmp, "alpha")
-            wt = Path(tmp) / "alpha-factory-1"
+            root = Path(tmp) / "ws"
+            root.mkdir()
+            repo = _init_repo(str(root), "alpha")
+            outside = _init_repo(tmp, "outside")
+            wt = root / "alpha-factory-1"
             subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "-b", "factory/1-x", str(wt)], check=True)
-            found = discover_factory_repos([Path(tmp)])
+
+            # Symlinked repo dir, symlinked .factory dir, symlinked .factory/config, and symlinked .git dir.
+            (root / "sym-repo").symlink_to(outside)
+
+            sym_factory = root / "sym-factory"
+            sym_factory.mkdir()
+            subprocess.run(["git", "-C", str(sym_factory), "init", "-q", "-b", "main"], check=True)
+            (sym_factory / ".factory").symlink_to(outside / ".factory")
+
+            sym_cfg = root / "sym-cfg"
+            sym_cfg.mkdir()
+            subprocess.run(["git", "-C", str(sym_cfg), "init", "-q", "-b", "main"], check=True)
+            (sym_cfg / ".factory").mkdir()
+            (sym_cfg / ".factory" / "config").symlink_to(outside / ".factory" / "config")
+
+            sym_git = root / "sym-git"
+            sym_git.mkdir()
+            (sym_git / ".git").symlink_to(outside / ".git")
+            (sym_git / ".factory").mkdir()
+            (sym_git / ".factory" / "config").write_text("base=main\n", encoding="utf-8")
+
+            found = discover_factory_repos([root])
             self.assertEqual(found, [repo.resolve()])
+
+    def test_update_config_rejects_symlink_and_commondir_escapes(self) -> None:
+        with tempfile.TemporaryDirectory() as outer:
+            root = Path(outer) / "workspace"
+            root.mkdir()
+            outside = _init_repo(outer, "outside")
+            outside_cfg = outside / ".factory" / "config"
+            outside_bytes = outside_cfg.read_bytes()
+
+            sym_factory = root / "sym-factory"
+            sym_factory.mkdir()
+            subprocess.run(["git", "-C", str(sym_factory), "init", "-q", "-b", "main"], check=True)
+            (sym_factory / ".factory").symlink_to(outside / ".factory")
+
+            sym_cfg = root / "sym-cfg"
+            sym_cfg.mkdir()
+            subprocess.run(["git", "-C", str(sym_cfg), "init", "-q", "-b", "main"], check=True)
+            (sym_cfg / ".factory").mkdir()
+            (sym_cfg / ".factory" / "config").symlink_to(outside_cfg)
+
+            sym_git = root / "sym-git"
+            sym_git.mkdir()
+            (sym_git / ".git").symlink_to(outside / ".git")
+            (sym_git / ".factory").mkdir()
+            (sym_git / ".factory" / "config").write_text("base=main\nauto_merge=off\n", encoding="utf-8")
+
+            commondir_repo = _init_repo(str(root), "commondir-escape")
+            commondir_cfg = commondir_repo / ".factory" / "config"
+            commondir_bytes = commondir_cfg.read_bytes()
+            (commondir_repo / ".git" / "commondir").write_text(f"{outside.resolve() / '.git'}\n", encoding="utf-8")
+
+            srv = FactoryMcpServer(search_roots=[root])
+            for idx, target in enumerate((sym_factory, sym_cfg, sym_git, commondir_repo), start=1):
+                with self.subTest(target=target.name):
+                    resp = srv.handle_request(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": idx,
+                            "method": "tools/call",
+                            "params": {
+                                "name": "factory_update_config",
+                                "arguments": {"repo": str(target), "auto_merge": "low"},
+                            },
+                        }
+                    )
+                    self.assertIn("error", resp)
+                    self.assertEqual(resp["error"]["code"], -32000)
+                    self.assertNotIn("unknown tool", resp["error"]["message"])
+                    self.assertEqual(outside_cfg.read_bytes(), outside_bytes)
+                    self.assertEqual(commondir_cfg.read_bytes(), commondir_bytes)
 
     def test_protocol_resources_tools_and_untruncated_detail(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

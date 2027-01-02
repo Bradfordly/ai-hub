@@ -289,6 +289,33 @@ class ConfigTests(unittest.TestCase):
                 update_config_settings(bad_repo, {"auto_merge": "low"})
             self.assertEqual(bad_path.read_bytes(), bad_bytes)
 
+    def test_update_config_rejects_symlinked_factory_dir_and_config_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target_repo = self._init_repo(tmp, "base=main\nauto_merge=off\n")
+            target_cfg = target_repo / ".factory" / "config"
+            target_bytes = target_cfg.read_bytes()
+
+            # 1. Symlinked .factory directory pointing at another repo's .factory directory.
+            sym_dir_repo = Path(tmp) / "sym-dir-repo"
+            sym_dir_repo.mkdir()
+            subprocess.run(["git", "-C", str(sym_dir_repo), "init", "-q", "-b", "main"], check=True)
+            (sym_dir_repo / ".factory").symlink_to(target_repo / ".factory")
+            with self.assertRaises(ConfigError):
+                update_config_settings(sym_dir_repo, {"auto_merge": "medium"})
+            self.assertEqual(target_cfg.read_bytes(), target_bytes)
+
+            # 2. Symlinked .factory/config file pointing at another repo's .factory/config file.
+            sym_file_repo = Path(tmp) / "sym-file-repo"
+            sym_file_repo.mkdir()
+            subprocess.run(["git", "-C", str(sym_file_repo), "init", "-q", "-b", "main"], check=True)
+            (sym_file_repo / ".factory").mkdir()
+            sym_cfg = sym_file_repo / ".factory" / "config"
+            sym_cfg.symlink_to(target_cfg)
+            with self.assertRaises(ConfigError):
+                update_config_settings(sym_file_repo, {"auto_merge": "medium"})
+            self.assertTrue(sym_cfg.is_symlink())
+            self.assertEqual(target_cfg.read_bytes(), target_bytes)
+
     def test_cli_config_set_valid_and_invalid(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = self._init_repo(tmp, "base=main\nauto_merge=off\nconcurrency=1\n")

@@ -24,6 +24,7 @@ from factory_core import ConfigError, FactoryError, VERSION  # noqa: E402
 from factory_core.config import (  # noqa: E402
     VALID_AUTO_MERGE,
     VALID_CONCURRENCY,
+    find_main_checkout,
     load_config,
     update_config_settings,
 )
@@ -49,7 +50,7 @@ FACTORY_ROSTER = [
 
 
 def discover_factory_repos(search_roots: list[Path] | None = None) -> list[Path]:
-    """Find main git checkouts containing `.factory/config` (skips linked worktrees)."""
+    """Find main git checkouts containing `.factory/config` (skips linked worktrees and symlinks)."""
     roots = list(search_roots or [])
     env_roots = os.environ.get("FACTORY_WORKSPACE_ROOTS", "")
     if env_roots and not roots:
@@ -60,17 +61,35 @@ def discover_factory_repos(search_roots: list[Path] | None = None) -> list[Path]
 
     found: dict[Path, Path] = {}
     for root in roots:
+        resolved_root = root.resolve()
         # Direct repo check
         if (root / ".factory" / "config").is_file() and (root / ".git").is_dir():
-            found[root.resolve()] = root.resolve()
+            if not (
+                (root / ".git").is_symlink()
+                or (root / ".factory").is_symlink()
+                or (root / ".factory" / "config").is_symlink()
+                or (root / ".factory" / "config").resolve() != resolved_root / ".factory" / "config"
+            ):
+                found[resolved_root] = resolved_root
             continue
         # Bounded depth walk (max depth 3, e.g. ~/code/github.com/<owner>/<repo>)
         for depth_glob in (".factory/config", "*/.factory/config", "*/*/.factory/config", "*/*/*/.factory/config"):
             for cfg_file in root.glob(depth_glob):
-                repo_dir = cfg_file.parent.parent.resolve()
-                # Main checkout has a `.git/` directory; linked worktrees have a `.git` file.
-                if (repo_dir / ".git").is_dir():
-                    found[repo_dir] = repo_dir
+                factory_dir = cfg_file.parent
+                repo_dir = factory_dir.parent
+                if factory_dir.is_symlink() or cfg_file.is_symlink():
+                    continue
+                rel = repo_dir.relative_to(root)
+                if any((root / Path(*rel.parts[: i + 1])).is_symlink() for i in range(len(rel.parts))):
+                    continue
+                git_dir = repo_dir / ".git"
+                # Main checkout has a real `.git/` directory; linked worktrees have a `.git` file.
+                if not git_dir.is_dir() or git_dir.is_symlink():
+                    continue
+                resolved_repo = repo_dir.resolve()
+                if cfg_file.resolve() != resolved_repo / ".factory" / "config":
+                    continue
+                found[resolved_repo] = resolved_repo
     return sorted(found.values(), key=lambda p: p.name.lower())
 
 
@@ -574,6 +593,8 @@ class FactoryMcpServer:
             target = Path(raw_repo).expanduser().resolve()
             if target not in discover_factory_repos(self.search_roots):
                 raise ConfigError(f"repo is not in discovered factory repositories: {target}")
+            if (target / ".git").is_symlink() or find_main_checkout(target) != target:
+                raise ConfigError(f"repo is not a standalone main checkout: {target}")
             updates = {k: v for k, v in args.items() if k != "repo"}
             update_config_settings(target, updates)
             snap = build_workspace_snapshot(str(target), search_roots=self.search_roots)

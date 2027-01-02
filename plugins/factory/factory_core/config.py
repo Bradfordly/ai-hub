@@ -307,6 +307,22 @@ def _rewrite_config_text(text: str, updates: dict[str, str]) -> str:
     return "".join(out)
 
 
+def _validate_config_path(root: Path) -> Path:
+    """Ensure .factory and .factory/config are real (non-symlink) paths inside root."""
+    resolved_root = root.resolve()
+    factory_dir = root / ".factory"
+    cfg_path = factory_dir / "config"
+    if factory_dir.is_symlink():
+        raise ConfigError(f"{root} has a symlinked .factory directory; refusing to update config")
+    if cfg_path.is_symlink():
+        raise ConfigError(f"{root} has a symlinked .factory/config; refusing to update config")
+    if not cfg_path.is_file():
+        raise ConfigError(f"{root} has no .factory/config; run /factory-setup first")
+    if cfg_path.resolve() != resolved_root / ".factory" / "config":
+        raise ConfigError(f"{cfg_path} does not resolve inside {factory_dir}; refusing to update config")
+    return cfg_path
+
+
 def update_config_settings(
     checkout: str | Path | None,
     updates: Mapping[str, Any],
@@ -342,9 +358,7 @@ def update_config_settings(
         normalized["concurrency"] = str(conc)
 
     root = find_main_checkout(checkout)
-    cfg_path = root / ".factory" / "config"
-    if not cfg_path.is_file():
-        raise ConfigError(f"{root} has no .factory/config; run /factory-setup first")
+    _validate_config_path(root)
 
     cfg = load_config(root)
 
@@ -352,8 +366,7 @@ def update_config_settings(
     from .state import atomic_write_text, factory_lock
 
     with factory_lock(cfg.jobs_dir):
-        if not cfg_path.is_file():
-            raise ConfigError(f"{root} has no .factory/config; run /factory-setup first")
+        cfg_path = _validate_config_path(root)
         current_text = cfg_path.read_text(encoding="utf-8")
         _parse_config_text(root, current_text)
         updated_text = _rewrite_config_text(current_text, normalized)
