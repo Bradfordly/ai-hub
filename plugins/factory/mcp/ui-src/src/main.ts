@@ -3,7 +3,27 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from "@modelcontextprotocol/ext-apps";
+import DOMPurify from "dompurify";
+import { marked } from "marked";
 import { z } from "zod";
+
+marked.setOptions({ gfm: true, breaks: true });
+
+function renderMarkdown(md: string): string {
+  const rawHtml = marked.parse(md || "", { async: false }) as string;
+  const safe = DOMPurify.sanitize(rawHtml, {
+    ALLOWED_URI_REGEXP: /^(?:https?|mailto):/i,
+  });
+  return `<div class="md-body">${safe}</div>`;
+}
+
+function renderInlineMarkdown(md: string): string {
+  const rawHtml = marked.parseInline(md || "", { async: false }) as string;
+  const safe = DOMPurify.sanitize(rawHtml, {
+    ALLOWED_URI_REGEXP: /^(?:https?|mailto):/i,
+  });
+  return `<span class="md-inline">${safe}</span>`;
+}
 
 type TabId = "overview" | "board" | "members" | "graph";
 type DrawerTab = "summary" | "attention" | "spec" | "reviews" | "rounds" | "issue";
@@ -467,7 +487,7 @@ function renderBoard(repo: RepoSnapshot): string {
                       </span>
                       <span>${esc(ev.ts || "")}</span>
                     </div>
-                    ${detail ? `<div style="font-size:12px;color:var(--fg-1)">${esc(detail)}</div>` : ""}
+                    ${detail ? `<div style="font-size:12px;color:var(--fg-1)">${renderInlineMarkdown(String(detail))}</div>` : ""}
                   </div>`;
               })
               .join("")
@@ -584,33 +604,33 @@ function renderDrawer(): string {
                   <span><span class="pill ${f.severity === "nit" || f.severity === "low" ? "info" : "warn"}">${esc(f.severity)}</span> <code>${esc(f.id)}</code> (${esc(f.lens)})</span>
                   <span class="pill ${f.label === "upheld" ? "ok" : f.label === "overturned" ? "bad" : ""}">${esc(f.label)}</span>
                 </div>
-                <div>${esc(f.note)}</div>
+                <div>${renderInlineMarkdown(String(f.note || ""))}</div>
               </div>`,
               )
               .join("")
           : `<div class="card empty">No findings recorded for this job.</div>`
       }
-      ${art.build_md ? `<div class="section-title" style="margin-top:12px">Latest build.md</div><pre class="md">${esc(art.build_md)}</pre>` : ""}
+      ${art.build_md ? `<div class="section-title" style="margin-top:12px">Latest build.md</div>${renderMarkdown(art.build_md)}` : ""}
     `;
   } else if (drawerTab === "attention") {
     bodyHtml = `
-      ${art.escalation_md ? `<div class="section-title">Escalation (Full Text)</div><pre class="md">${esc(art.escalation_md)}</pre>` : ""}
-      ${art.decision_md ? `<div class="section-title">Approver Decision (Full Text)</div><pre class="md">${esc(art.decision_md)}</pre>` : ""}
-      ${art.intake_md ? `<div class="section-title">Intake Assessment</div><pre class="md">${esc(art.intake_md)}</pre>` : ""}
+      ${art.escalation_md ? `<div class="section-title">Escalation (Full Text)</div>${renderMarkdown(art.escalation_md)}` : ""}
+      ${art.decision_md ? `<div class="section-title">Approver Decision (Full Text)</div>${renderMarkdown(art.decision_md)}` : ""}
+      ${art.intake_md ? `<div class="section-title">Intake Assessment</div>${renderMarkdown(art.intake_md)}` : ""}
       ${!art.escalation_md && !art.decision_md && !art.intake_md ? `<div class="empty">No escalation, decision, or intake artifacts yet.</div>` : ""}
     `;
   } else if (drawerTab === "spec") {
     bodyHtml = art.spec_md
-      ? `<pre class="md">${esc(art.spec_md)}</pre>`
+      ? renderMarkdown(art.spec_md)
       : `<div class="empty">No spec.md written yet.</div>`;
   } else if (drawerTab === "reviews") {
     const revBlocks = rounds
       .map((r: any) => {
         const chunks = [
-          r.review_code_md ? `<h4>${esc(r.name)} — Code Review</h4><pre class="md">${esc(r.review_code_md)}</pre>` : "",
-          r.review_security_md ? `<h4>${esc(r.name)} — Security Review</h4><pre class="md">${esc(r.review_security_md)}</pre>` : "",
-          r.review_ui_md ? `<h4>${esc(r.name)} — UI Review</h4><pre class="md">${esc(r.review_ui_md)}</pre>` : "",
-          r.comments_md ? `<h4>${esc(r.name)} — CI Bot Threads</h4><pre class="md">${esc(r.comments_md)}</pre>` : "",
+          r.review_code_md ? `<div class="section-title">${esc(r.name)} — Code Review</div>${renderMarkdown(r.review_code_md)}` : "",
+          r.review_security_md ? `<div class="section-title">${esc(r.name)} — Security Review</div>${renderMarkdown(r.review_security_md)}` : "",
+          r.review_ui_md ? `<div class="section-title">${esc(r.name)} — UI Review</div>${renderMarkdown(r.review_ui_md)}` : "",
+          r.comments_md ? `<div class="section-title">${esc(r.name)} — CI Bot Threads</div>${renderMarkdown(r.comments_md)}` : "",
         ].filter(Boolean);
         return chunks.join("");
       })
@@ -622,14 +642,14 @@ function renderDrawer(): string {
           .map(
             (r: any) => `
           <div class="section-title">${esc(r.name)}</div>
-          ${r.feedback_md ? `<pre class="md">${esc(r.feedback_md)}</pre>` : ""}
-          ${r.checks_md ? `<pre class="md">${esc(r.checks_md)}</pre>` : ""}`,
+          ${r.feedback_md ? renderMarkdown(r.feedback_md) : ""}
+          ${r.checks_md ? renderMarkdown(r.checks_md) : ""}`,
           )
           .join("")
       : `<div class="empty">No rounds recorded yet.</div>`;
   } else {
     bodyHtml = art.issue_md
-      ? `<pre class="md">${esc(art.issue_md)}</pre>`
+      ? renderMarkdown(art.issue_md)
       : `<div class="empty">No issue.md saved.</div>`;
   }
 
@@ -800,6 +820,16 @@ function render(): void {
   root.querySelectorAll<HTMLButtonElement>("[data-open-file]").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (btn.dataset.openFile) openFileInPane(btn.dataset.openFile);
+    });
+  });
+  // Route external Markdown links cleanly through Antigravity's openLink bridge.
+  root.querySelectorAll<HTMLAnchorElement>(".md-body a[href], .md-inline a[href]").forEach((a) => {
+    a.addEventListener("click", (e) => {
+      const href = a.getAttribute("href") || "";
+      if (/^https?:\/\//i.test(href)) {
+        e.preventDefault();
+        app.openLink({ url: href });
+      }
     });
   });
 }
