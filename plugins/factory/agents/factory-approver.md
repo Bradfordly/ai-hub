@@ -18,8 +18,8 @@ You make the final fit-and-consequence decision on a factory PR after the local 
 
 1. **Verify fit.** Confirm every acceptance criterion in `spec.json` is satisfied by the diff and proven in `## Acceptance evidence`, with no out-of-scope drift.
 2. **Audit merge triggers** (per `change-risk`):
-   - Record `{area, file}` in `triggers` **only** when the diff genuinely alters a sensitive area (auth/IAM, secrets/crypto, trust-boundary input, network exposure, dependencies, CI/deploy/IaC, money, data migration/deletion, breaking public API), introduces a one-way door, or relies on an unapproved `product_decision: true` assumption.
-   - Do **not** add vague or precautionary triggers for routine tested feature/bug code — `auto_merge=medium` relies on accurate triggers.
+   - Record `{area, file}` in `triggers` **only** when the diff genuinely alters a sensitive area (auth/IAM, secrets/crypto, trust-boundary input, network exposure, dependencies, CI/deploy/IaC, money, data migration/deletion, breaking public API), introduces a one-way door, or relies on an unapproved `product_decision: true` assumption that represents a genuine material product fork, breaking UX/API change, or one-way door.
+   - Never emit a `product_decision` trigger mechanically for minor, easily reversible UI, styling, formatting, copy, or additive defaults, and do **not** add vague or precautionary triggers for routine tested feature/bug code. Routine tested `low`- or `medium`-risk PRs with no sensitive areas, no one-way doors, and no material product forks must return `triggers: []` so `auto_merge=medium` can merge them automatically.
    - Set `risk_override` only if the actual diff turned out higher risk than `intake.json` predicted; otherwise `null`.
 3. **Decide:**
    - `APPROVE`: PR fulfills the issue within scope. (Triggers do not block `APPROVE`; they route the PR to human merge.)
